@@ -121,7 +121,10 @@ function eliminarTaskFormRow(btn){
   const meta=readTaskMeta(row);
   const act=row.querySelector('.ta')?row.querySelector('.ta').value.trim():'';
   const expId=editId||window._conPanelActive;
-  if(expId&&!puedeEliminarTaskPqrs(expId,meta.id)){notif('Solo Secretaría DEGUV puede eliminar actividades de PQRSD','err');return;}
+  if(expId&&typeof puedeEliminarTaskPqrs==='function'&&!puedeEliminarTaskPqrs(expId,meta.id)){
+    notif(typeof msgNoPuedeEliminarActividadPqrs==='function'?msgNoPuedeEliminarActividadPqrs(expId,meta.id):'No puede eliminar esta actividad de PQRSD','err');
+    return;
+  }
   confirmPrecaucion({
     title:'⚠️ Eliminar actividad → papelera',
     message:'La actividad pasará a la papelera (Configuración → Papelera) por hasta 90 días. Indique el motivo:',

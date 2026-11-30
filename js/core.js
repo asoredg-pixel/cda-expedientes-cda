@@ -6296,20 +6296,55 @@ function getResponsablesCoEjPool(expId,taskId,t){
   }
   return typeof getAsignablesActividad==='function'?getAsignablesActividad(depto):getContratistasAsignables(depto);
 }
+/**
+ * Soft-delete de actividad «Atender PQRSD» / «Oficio de respuesta»:
+ * - Secretaría: siempre.
+ * - Administrador: siempre (incluye las creadas por Secretaría).
+ * - Creada por el responsable (autoentrega): encargado NCA y ese responsable.
+ * - Resto de roles: no.
+ */
 function puedeEliminarTaskPqrs(expId,taskId){
-  const e=getExpById(expId);
-  const t=getTaskAny(expId,taskId);
-  if(e&&t&&taskEsAtenderPqrs(t,e)&&!esSecretaria())return false;
-  return true;
+  const e=typeof getExpById==='function'?getExpById(expId):null;
+  const t=typeof getTaskAny==='function'?getTaskAny(expId,taskId):null;
+  if(!(e&&t&&typeof taskEsAtenderPqrs==='function'&&taskEsAtenderPqrs(t,e)))return true;
+  if(typeof esSecretaria==='function'&&esSecretaria())return true;
+  if(typeof esAdministrador==='function'&&esAdministrador())return true;
+  const creadaPorResp=typeof esAutoentregaResponsable==='function'&&esAutoentregaResponsable(t);
+  if(!creadaPorResp)return false;
+  const yo=typeof responsableActivo!=='undefined'?responsableActivo:'';
+  const esEnc=typeof puedeGestionarActividadesDepto==='function'&&puedeGestionarActividadesDepto()
+    &&!(typeof esModoResponsable==='function'&&esModoResponsable());
+  if(esEnc)return true;
+  if(typeof esModoResponsable==='function'&&esModoResponsable()){
+    if(typeof taskUsuarioEsAsignado==='function'&&taskUsuarioEsAsignado(t,yo))return true;
+    const eq=typeof agendaNorm==='function'
+      ?function(a,b){return agendaNorm(a)===agendaNorm(b);}
+      :function(a,b){return String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();};
+    if(eq(t.responsable||'',yo))return true;
+  }
+  return false;
 }
-/** Encargado/depto en revisión: puede eliminar trámites y libres; PQRSD solo Secretaría. */
+window.puedeEliminarTaskPqrs=puedeEliminarTaskPqrs;
+/** Encargado/admin: trámites y libres; PQRSD creada por responsable; admin también las de Secretaría. */
 function puedeEliminarActividadRevision(expId,taskId){
-  if(!puedeGestionarActividadesDepto())return false;
-  if(esModoResponsable()||esJurisdiccional()||esModoCiudadano())return false;
+  if(typeof esJurisdiccional==='function'&&esJurisdiccional())return false;
+  if(typeof esModoCiudadano==='function'&&esModoCiudadano())return false;
   if(!puedeEliminarTaskPqrs(expId,taskId))return false;
   const t=typeof getTaskAny==='function'?getTaskAny(expId,taskId):null;
   if(!t||t.eliminada)return false;
-  return true;
+  if(typeof esAdministrador==='function'&&esAdministrador())return true;
+  if(typeof puedeGestionarActividadesDepto==='function'&&puedeGestionarActividadesDepto()
+    &&!(typeof esModoResponsable==='function'&&esModoResponsable()))return true;
+  if(typeof esModoResponsable==='function'&&esModoResponsable()
+    &&typeof esAutoentregaResponsable==='function'&&esAutoentregaResponsable(t)){
+    const yo=typeof responsableActivo!=='undefined'?responsableActivo:'';
+    if(typeof taskUsuarioEsAsignado==='function'&&taskUsuarioEsAsignado(t,yo))return true;
+    const eq=typeof agendaNorm==='function'
+      ?function(a,b){return agendaNorm(a)===agendaNorm(b);}
+      :function(a,b){return String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();};
+    if(eq(t.responsable||'',yo))return true;
+  }
+  return false;
 }
 window.puedeEliminarActividadRevision=puedeEliminarActividadRevision;
 function syncPqrsFechaSolicitud(e,fechaSol){
@@ -11346,7 +11381,9 @@ function renderTaskReviewEliminarSideHtml(expId,taskId){
   // Encargado: cancelar entrega/autoentrega también en Revisados (por corregir / por firmar)
   if(pe)
     btns+='<button type="button" class="btn bsm" onclick="eliminarEntregaActividadConfirm(\''+eid+'\',\''+tid+'\')">'+(esAuto&&!(t&&t.informeContrato)?'🗑 Cancelar autoentrega':'🗑 Eliminar entrega')+'</button>';
-  if((pa&&!esAuto)||(enFirma&&!pe)||(pa&&esAuto&&!pe))
+  // Autoentrega del responsable: también permitir papelera (encargado NCA / responsable / admin),
+  // no solo «cancelar autoentrega» (WZ260574 — Atender PQRSD creada por responsable).
+  if(pa||(enFirma&&!pe))
     btns+='<button type="button" class="btn bsm" onclick="eliminarActTaskConfirm(\''+eid+'\',\''+tid+'\')">🗑 Eliminar actividad (papelera)</button>';
   if(!btns)
     btns='<div style="font-size:12px;color:var(--rd)">No hay acciones de eliminación disponibles en este estado.</div>';
@@ -14667,11 +14704,21 @@ function submitQuitarResponsableTask(expId,taskId,nombre){
   }
 }
 function eliminarActLibreConfirm(expId,taskId){eliminarActTaskConfirm(expId,taskId);}
+function msgNoPuedeEliminarActividadPqrs(expId,taskId){
+  const e=typeof getExpById==='function'?getExpById(expId):null;
+  const t=typeof getTaskAny==='function'?getTaskAny(expId,taskId):null;
+  if(e&&t&&typeof taskEsAtenderPqrs==='function'&&taskEsAtenderPqrs(t,e)
+    &&!(typeof esAutoentregaResponsable==='function'&&esAutoentregaResponsable(t)))
+    return 'Solo Secretaría DEGUV o el administrador pueden eliminar esta actividad de PQRSD';
+  return 'No tiene permiso para eliminar esta actividad';
+}
 function eliminarActTaskConfirm(expId,taskId){
   const t=getTaskAny(expId,taskId);
   if(!t){notif('Actividad no encontrada','err');return;}
-  if(!puedeGestionarActividadesDepto()&&!esAdministrador()){notif('Solo el encargado del departamento puede eliminar actividades','err');return;}
-  if(!puedeEliminarTaskPqrs(expId,taskId)){notif('Solo Secretaría DEGUV puede eliminar actividades de PQRSD','err');return;}
+  if(typeof puedeEliminarActividadRevision==='function'&&!puedeEliminarActividadRevision(expId,taskId)){
+    notif(msgNoPuedeEliminarActividadPqrs(expId,taskId),'err');
+    return;
+  }
   if(t.eliminada){notif('La actividad ya está en la papelera','warn');return;}
   const ref=t.sinExpediente?(t.codigo||expId):expId;
   const lbl=t.desc||t.actividad||ref;
@@ -14700,7 +14747,7 @@ function eliminarActTaskConfirm(expId,taskId){
         renderActividades();
       }else{
         const err=r&&r.err;
-        if(err==='pqrs')notif('Solo Secretaría DEGUV puede eliminar actividades de PQRSD','err');
+        if(err==='pqrs')notif(msgNoPuedeEliminarActividadPqrs(ref,taskId),'err');
         else notif('No se pudo eliminar la actividad','err');
         if(typeof renderActividades==='function')renderActividades();
       }
@@ -14711,11 +14758,11 @@ function eliminarActTaskConfirm(expId,taskId){
   });
 }
 function puedeMostrarBtnEliminarActOEntrega(expId,taskId){
+  if(typeof esJurisdiccional==='function'&&esJurisdiccional())return false;
   const tInf=typeof getTaskAny==='function'?getTaskAny(expId,taskId):null;
   if(tInf&&tInf.informeContrato&&!(typeof esModoResponsable==='function'&&esModoResponsable())
     &&typeof puedeEliminarEntregaActividad==='function'&&puedeEliminarEntregaActividad(expId,taskId))
     return true;
-  if(!puedeGestionarActividadesDepto()||esModoResponsable()||esJurisdiccional())return false;
   const pe=typeof puedeEliminarEntregaActividad==='function'&&puedeEliminarEntregaActividad(expId,taskId);
   const pa=typeof puedeEliminarActividadRevision==='function'&&puedeEliminarActividadRevision(expId,taskId);
   return !!(pe||pa);
@@ -15093,16 +15140,25 @@ function openGestionSolicitudModal(expId,taskId){
     '<div style="font-size:12px;color:var(--tx2);margin-bottom:10px;padding:8px;background:var(--orl);border-radius:var(--r)">'+
     '<strong>'+escAttr(sol.por)+'</strong> solicita '+(sol.tipo==='traslado'?'trasladar la actividad'+(sol.destino?' a <strong>'+escAttr(sol.destino)+'</strong>':''):'eliminar la actividad')+
     (sol.nota?('<br><span style="margin-top:4px;display:block">Motivo: '+escAttr(sol.nota)+'</span>'):'')+'</div>';
+  let pqrsElimDirecta=false;
   if(esPqrsSol&&sol.tipo==='eliminacion'){
-    h+='<div style="font-size:12px;color:var(--tx2);margin-bottom:10px;padding:8px;background:var(--bll);border-radius:var(--r)">Solo <strong>Secretaría DEGUV</strong> puede eliminar PQRSD. Puede devolverla a Secretaría con un comentario para que proceda a eliminación o edición.</div>'+
-      '<div class="fld" style="margin-bottom:10px"><label>Comentario para Secretaría</label><textarea id="gest-sol-secre-nota" placeholder="Indique a Secretaría qué debe hacer (eliminar, corregir datos, etc.)…" style="width:100%;min-height:72px;padding:8px;border:1px solid var(--bd);border-radius:var(--r);font-family:\'DM Sans\',sans-serif;font-size:12px"></textarea></div>';
+    const tSol=typeof getTaskAny==='function'?getTaskAny(ref,taskId):t;
+    const autoSol=typeof esAutoentregaResponsable==='function'&&esAutoentregaResponsable(tSol);
+    const puedeDelSol=typeof puedeEliminarTaskPqrs==='function'&&puedeEliminarTaskPqrs(ref,taskId);
+    pqrsElimDirecta=!!(autoSol&&puedeDelSol);
+    if(pqrsElimDirecta){
+      h+='<div style="font-size:12px;color:var(--tx2);margin-bottom:10px;padding:8px;background:var(--bll);border-radius:var(--r)">Esta actividad la creó el <strong>responsable</strong>: el encargado NCA puede aprobar la eliminación a papelera.</div>';
+    }else{
+      h+='<div style="font-size:12px;color:var(--tx2);margin-bottom:10px;padding:8px;background:var(--bll);border-radius:var(--r)">Solo <strong>Secretaría DEGUV</strong> o el <strong>administrador</strong> pueden eliminar esta actividad de PQRSD. Puede devolverla a Secretaría con un comentario para que proceda a eliminación o edición.</div>'+
+        '<div class="fld" style="margin-bottom:10px"><label>Comentario para Secretaría</label><textarea id="gest-sol-secre-nota" placeholder="Indique a Secretaría qué debe hacer (eliminar, corregir datos, etc.)…" style="width:100%;min-height:72px;padding:8px;border:1px solid var(--bd);border-radius:var(--r);font-family:\'DM Sans\',sans-serif;font-size:12px"></textarea></div>';
+    }
   }
   if(sol.tipo==='traslado'){
     h+='<div class="fld" style="margin-bottom:10px"><label>Trasladar a <span style="font-weight:400;color:var(--tx3)">(incluye al encargado)</span></label><select id="gest-sol-traslado-dest" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:var(--r)"><option value="">— Seleccione —</option>'+opts+'</select></div>';
   }
   h+='<div class="fx" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">'+
     (sol.tipo==='traslado'?'<button type="button" class="btn bsm bp" onclick="aprobarSolicitudTraslado(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">✓ Aprobar traslado</button>':
-      (esPqrsSol?'<button type="button" class="btn bsm bp" onclick="aprobarSolicitudPqrsDevolverSecretaria(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">↩ Devolver a Secretaría</button>':'<button type="button" class="btn bsm bd2" onclick="aprobarSolicitudEliminacion(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">✓ Aprobar eliminación</button>'))+
+      (esPqrsSol&&!pqrsElimDirecta?'<button type="button" class="btn bsm bp" onclick="aprobarSolicitudPqrsDevolverSecretaria(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">↩ Devolver a Secretaría</button>':'<button type="button" class="btn bsm bd2" onclick="aprobarSolicitudEliminacion(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">✓ Aprobar eliminación</button>'))+
     '<button type="button" class="btn bsm" onclick="rechazarSolicitudTask(\''+escAttr(ref)+'\',\''+escAttr(taskId)+'\')">↩ Rechazar</button>'+
     '<button type="button" class="btn bsm" onclick="closeTaskModal()">Cerrar</button></div>';
   body.innerHTML=h;
@@ -15154,7 +15210,10 @@ function aprobarSolicitudEliminacion(expId,taskId){
   const sol=getTaskSolicitudPendiente(t);
   if(!sol||sol.tipo!=='eliminacion')return;
   const e=getExpById(expId);
-  if(e&&t&&taskEsAtenderPqrs(t,e)){notif('Las solicitudes de eliminación PQRSD las revisa NCA; solo Secretaría puede eliminar','err');return;}
+  if(e&&t&&taskEsAtenderPqrs(t,e)&&!(typeof puedeEliminarTaskPqrs==='function'&&puedeEliminarTaskPqrs(expId,taskId))){
+    notif(typeof msgNoPuedeEliminarActividadPqrs==='function'?msgNoPuedeEliminarActividadPqrs(expId,taskId):'No puede eliminar esta actividad de PQRSD','err');
+    return;
+  }
   const motivoSol=String(sol.nota||'').trim()||('Eliminación aprobada — solicitud de '+sol.por);
   confirmEliminar({title:'Confirmar eliminación → papelera',message:'¿Mover a la papelera la actividad «'+(t.desc||t.actividad||'')+'»?',detail:sol.por?'Solicitado por: '+sol.por:'',confirmLabel:'Mover a papelera'},()=>{
     const run=typeof softDeleteActividad==='function'

@@ -166,10 +166,18 @@ async function softDeleteActividad(expId,taskId,motivo,opts){
     if(typeof puedeEliminarTaskPqrs==='function'&&!puedeEliminarTaskPqrs(expId,taskId)){
       return{ok:false,err:'pqrs'};
     }
+    const autoResp=typeof esAutoentregaResponsable==='function'&&esAutoentregaResponsable(t);
+    const yoPap=typeof responsableActivo!=='undefined'?responsableActivo:'';
+    const respDueño=!!(autoResp&&typeof esModoResponsable==='function'&&esModoResponsable()&&(
+      (typeof taskUsuarioEsAsignado==='function'&&taskUsuarioEsAsignado(t,yoPap))
+      ||(typeof agendaNorm==='function'?agendaNorm(t.responsable||'')===agendaNorm(yoPap)
+        :String(t.responsable||'').trim().toLowerCase()===String(yoPap||'').trim().toLowerCase())
+    ));
     const puede=
       (typeof puedeGestionarActividadesDepto==='function'&&puedeGestionarActividadesDepto())
       ||(typeof puedeUsarPapelera==='function'&&puedeUsarPapelera())
       ||(typeof esAdministrador==='function'&&esAdministrador())
+      ||respDueño
       ||(
         !(typeof esModoResponsable==='function'&&esModoResponsable())
         &&!(typeof esJurisdiccional==='function'&&esJurisdiccional())
