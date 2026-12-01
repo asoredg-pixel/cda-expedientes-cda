@@ -1517,22 +1517,12 @@ function renderReviewAsocActConsultaFull(expId,taskId,opts){
     :'<div style="font-size:12px;color:var(--tx3)">Sin eventos de trazabilidad aún</div>';
   return toolbar+detalle+hist;
 }
-/** Actividad en Asociar→Consultar: misma fila que Consulta + trazabilidad completa. */
+/** Actividad en Asociar→Consultar: misma fila que el menú Consulta (historial una sola vez). */
 function renderTaskAsocConsultaItem(e,t){
   t=typeof normalizeTask==='function'?normalizeTask(t):t;
-  if(!t||t.eliminada){
-    if(!(typeof taskVisibleEnConsulta==='function'&&taskVisibleEnConsulta(e,t)))return'';
-  }
-  const row=typeof renderTaskConsultaItem==='function'?renderTaskConsultaItem(e,t,''):'';
-  const hist=typeof renderTaskHistorialHtml==='function'?String(renderTaskHistorialHtml(t)||'').trim():'';
-  if(!hist)return row;
-  // Si la fila ya incrustó el historial (traslados/soportes), no duplicar el mismo bloque plano
-  const plain=hist.replace(/<[^>]+>/g,' ');
-  if(row&&plain&&row.indexOf(plain.slice(0,Math.min(40,plain.length)))>=0)return row;
-  return row+
-    '<details class="con-fold" open style="margin:0 0 10px 18px">'+
-    '<summary style="font-size:11px;font-weight:600;color:var(--tx2)">Trazabilidad</summary>'+
-    '<div class="item-fold-body" style="font-size:11px;color:var(--tx2);line-height:1.55">'+hist+'</div></details>';
+  if(!t)return'';
+  if(t.eliminada&&!(typeof taskVisibleEnConsulta==='function'&&taskVisibleEnConsulta(e,t)))return'';
+  return typeof renderTaskConsultaItem==='function'?renderTaskConsultaItem(e,t,''):'';
 }
 /**
  * Misma información que el menú Consulta (registro, archivos, actividades con
@@ -1587,8 +1577,9 @@ function renderReviewAsocConsultaPreview(expId,taskId,tipo){
     (tram?'<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">'+escAttr(tram.nombre)+(e._subclase?' · '+escAttr(e._subclase):'')+'</div>':'')+
     (typeof renderConsultaHdrMeta==='function'?renderConsultaHdrMeta(e,ter,porVerT,doneT,porEjecT,vencT,porCorrT,d):'')+
     (ter&&typeof termsBar==='function'?'<div style="margin:8px 0 10px">'+termsBar(ter)+'</div>':'');
+  // Compacto al abrir Consultar (como en Consulta); el usuario expande si necesita.
   const archivos=typeof renderConPanelDocumentosBlock==='function'
-    ?renderConPanelDocumentosBlock(e,null,true)
+    ?renderConPanelDocumentosBlock(e,null,false)
     :'';
   const pqrsDoc=typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)
     ?(typeof htmlPqrsDocumentoConsulta==='function'?htmlPqrsDocumentoConsulta(e)
