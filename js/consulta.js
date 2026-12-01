@@ -1517,6 +1517,27 @@ function renderReviewAsocActConsultaFull(expId,taskId,opts){
     :'<div style="font-size:12px;color:var(--tx3)">Sin eventos de trazabilidad aún</div>';
   return toolbar+detalle+hist;
 }
+/** Actividad en Asociar→Consultar: misma fila que Consulta + trazabilidad completa. */
+function renderTaskAsocConsultaItem(e,t){
+  t=typeof normalizeTask==='function'?normalizeTask(t):t;
+  if(!t||t.eliminada){
+    if(!(typeof taskVisibleEnConsulta==='function'&&taskVisibleEnConsulta(e,t)))return'';
+  }
+  const row=typeof renderTaskConsultaItem==='function'?renderTaskConsultaItem(e,t,''):'';
+  const hist=typeof renderTaskHistorialHtml==='function'?String(renderTaskHistorialHtml(t)||'').trim():'';
+  if(!hist)return row;
+  // Si la fila ya incrustó el historial (traslados/soportes), no duplicar el mismo bloque plano
+  const plain=hist.replace(/<[^>]+>/g,' ');
+  if(row&&plain&&row.indexOf(plain.slice(0,Math.min(40,plain.length)))>=0)return row;
+  return row+
+    '<details class="con-fold" open style="margin:0 0 10px 18px">'+
+    '<summary style="font-size:11px;font-weight:600;color:var(--tx2)">Trazabilidad</summary>'+
+    '<div class="item-fold-body" style="font-size:11px;color:var(--tx2);line-height:1.55">'+hist+'</div></details>';
+}
+/**
+ * Misma información que el menú Consulta (registro, archivos, actividades con
+ * trazabilidad) + «Añadir actividad» para el encargado en revisión/ejecución.
+ */
 function renderReviewAsocConsultaPreview(expId,taskId,tipo){
   tipo=tipo||'exp';
   expId=String(expId||'').trim();
@@ -1528,18 +1549,76 @@ function renderReviewAsocConsultaPreview(expId,taskId,tipo){
     '<div style="font-size:11px;color:var(--tx3);margin-top:6px">No está en memoria ni respondió el getDoc (revise número o permisos del departamento).</div>';
   if(typeof migrarInfoTecExpediente==='function')migrarInfoTecExpediente(e);
   const tram=typeof getTram==='function'?getTram(e._tramite,e):null;
-  const hdr='<div class="con-panel-toolbar" style="margin-bottom:10px">'+
+  const ter=typeof calcTerminos==='function'?calcTerminos(e):null;
+  const tasks=(e.tasks||[]).map(function(t){return typeof normalizeTask==='function'?normalizeTask(t):t;});
+  const tasksVis=tasks.filter(function(t){
+    return typeof taskVisibleEnConsulta==='function'?taskVisibleEnConsulta(e,t):!(t&&t.eliminada);
+  });
+  const porVerT=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)==='Por verificar';}).length;
+  const doneT=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)==='Atendida';}).length;
+  const porEjecT=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)==='En ejecución';}).length;
+  const porCorrT=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)==='Por corregir';}).length;
+  const vencT=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)==='Vencida';}).length;
+  const d=typeof dias==='function'?dias((typeof getFechaEstado==='function'?getFechaEstado(e,'Solicitud'):'')||e._fecha):0;
+  const pendAct=tasks.filter(function(t){return t&&!t.eliminada&&estadoTask(t)!=='Atendida';}).length;
+  const puedeAnadir=typeof reviewAsocPuedeAnadirActividad==='function'&&reviewAsocPuedeAnadirActividad();
+  const anadirAct=puedeAnadir
+    ?('<div class="fx" style="gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center">'+
+      '<button type="button" class="btn bsm bp" onclick="openAnadirActividadDesdeAsocConsulta(\''+jsStr(e._exp)+'\')">➕ Añadir actividad</button>'+
+      '<span style="font-size:11px;color:var(--tx3)">Se asigna a este expediente; al guardar vuelve a la revisión en curso.</span></div>')
+    :'';
+  const tkHtml=tasksVis.length
+    ?tasksVis.map(function(t){return renderTaskAsocConsultaItem(e,t);}).join('')
+    :'<div style="font-size:12px;color:var(--tx3);padding:5px">Sin actividades</div>';
+  const actFoldSummary='Actividades asignadas ('+tasks.filter(function(t){return t&&!t.eliminada;}).length+')'+
+    (typeof conActCoEjSummaryHtml==='function'?conActCoEjSummaryHtml(tasks):'')+
+    ' <span style="font-size:11px;font-weight:400;color:var(--tx3)">— chat · historial</span>';
+  const hdr=
+    '<div class="con-panel-toolbar" style="margin-bottom:8px">'+
     badgeEst(e._estado)+' '+badgeTram(e._tramite,e)+badgeDepto(e._depto)+' '+
     (typeof flagsHtmlCompact==='function'?flagsHtmlCompact(e):'')+
     (typeof pqrsPrioritariaBadge==='function'?(' '+pqrsPrioritariaBadge(e)):'')+
     (typeof pqrsInformativaBadge==='function'?(' '+pqrsInformativaBadge(e)):'')+
+    (typeof expAltaResponsableBadgeHtml==='function'?expAltaResponsableBadgeHtml(e):'')+
     '</div>'+
-    '<div style="font-size:14px;font-weight:600;margin-bottom:4px;font-family:\'DM Mono\',monospace">'+escAttr(e._exp)+'</div>'+
-    '<div style="font-size:13px;font-weight:600;margin-bottom:6px">'+escAttr(typeof getNom==='function'?getNom(e):'')+'</div>'+
-    (tram?'<div style="font-size:12px;color:var(--tx2);margin-bottom:10px">'+escAttr(tram.nombre)+(e._subclase?' · '+escAttr(e._subclase):'')+'</div>':'')+
-    (typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)&&typeof renderConPanelPqrsExtras==='function'?renderConPanelPqrsExtras(e):'');
-  const puedeAnadir=typeof reviewAsocPuedeAnadirActividad==='function'&&reviewAsocPuedeAnadirActividad();
-  return '<div class="review-asoc-consulta-full">'+hdr+renderConPanelExpContent(e,{foldOpen:true,puedeAnadirActividad:puedeAnadir})+'</div>';
+    '<div style="font-size:14px;font-weight:600;margin-bottom:2px;font-family:\'DM Mono\',monospace">'+escAttr(e._exp)+
+    (e._resolucion?' · <span style="font-size:12px;font-weight:500;color:var(--tx2)">'+escAttr(e._resolucion)+'</span>':'')+'</div>'+
+    '<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+escAttr(typeof getNom==='function'?getNom(e):'')+'</div>'+
+    (tram?'<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">'+escAttr(tram.nombre)+(e._subclase?' · '+escAttr(e._subclase):'')+'</div>':'')+
+    (typeof renderConsultaHdrMeta==='function'?renderConsultaHdrMeta(e,ter,porVerT,doneT,porEjecT,vencT,porCorrT,d):'')+
+    (ter&&typeof termsBar==='function'?'<div style="margin:8px 0 10px">'+termsBar(ter)+'</div>':'');
+  const archivos=typeof renderConPanelDocumentosBlock==='function'
+    ?renderConPanelDocumentosBlock(e,null,true)
+    :'';
+  const pqrsDoc=typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)
+    ?(typeof htmlPqrsDocumentoConsulta==='function'?htmlPqrsDocumentoConsulta(e)
+      :(typeof htmlPqrsDocumentoEnPanel==='function'?htmlPqrsDocumentoEnPanel(e):''))
+    :'';
+  const pqrsTraza=typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)
+    &&typeof renderPqrsTrazabilidadHtml==='function'?renderPqrsTrazabilidadHtml(e):'';
+  const pqrsExtras=typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)
+    &&typeof renderConPanelPqrsExtras==='function'?renderConPanelPqrsExtras(e):'';
+  const left=
+    '<div><div class="slbl">Línea de tiempo del trámite</div>'+(typeof renderFullTimeline==='function'?renderFullTimeline(e):'')+'</div>'+
+    (typeof renderInteresadoView==='function'?renderInteresadoView(e):'')+
+    (typeof renderDetalleConsultaView==='function'?renderDetalleConsultaView(e):'')+
+    (typeof renderConsultaResumenExp==='function'?renderConsultaResumenExp(e,tram,'',{foldOpen:true}):'')+
+    pqrsDoc+
+    pqrsTraza+
+    (typeof renderInfoTecConsultaView==='function'?renderInfoTecConsultaView(e):'')+
+    (typeof renderContableView==='function'?renderContableView(e):'')+
+    (typeof renderActosAdminView==='function'?renderActosAdminView(e):'')+
+    (typeof renderConceptosSegView==='function'?renderConceptosSegView(e):'')+
+    pqrsExtras;
+  const right=
+    '<details class="con-fold con-act-fold" open>'+
+    '<summary class="slbl" style="cursor:pointer;margin-bottom:0">'+actFoldSummary+'</summary>'+
+    '<div class="item-fold-body" style="padding-top:.5rem">'+tkHtml+anadirAct+'</div></details>';
+  return '<div class="review-asoc-consulta-full">'+hdr+archivos+
+    '<div class="tc" style="margin-top:10px">'+
+    '<div class="con-col-left">'+left+'</div>'+
+    '<div>'+right+'</div>'+
+    '</div></div>';
 }
 /** Formulario para asignar una actividad al expediente/PQRSD consultado desde Asociar. */
 function openAnadirActividadDesdeAsocConsulta(targetExpId){
@@ -1623,6 +1702,8 @@ function reviewAsocVolverConsultaPreview(expId){
   body.innerHTML='<div class="review-asoc-consulta-body">'+renderReviewAsocConsultaPreview(expId,'','exp')+'</div>'+
     '<div style="margin-top:12px"><button type="button" class="btn bsm" onclick="closeTaskModal()">'+closeLbl+'</button></div>';
   window._taskModalCtx=Object.assign({},window._taskModalCtx||{},{mode:'reviewAsocConsulta',targetExpId:expId});
+  if((window._conArchItems||[]).length&&typeof initConPanelArchivosPreview==='function')
+    setTimeout(function(){initConPanelArchivosPreview(null);},80);
 }
 window.reviewAsocVolverConsultaPreview=reviewAsocVolverConsultaPreview;
 function submitAnadirActividadDesdeAsocConsulta(){
@@ -1709,6 +1790,8 @@ function reviewAsocVerConsulta(expId,taskId,tipo){
   const pintar=function(){
     body.innerHTML='<div class="review-asoc-consulta-body">'+renderReviewAsocConsultaPreview(expId,taskId,tipo)+'</div>'+
       '<div style="margin-top:12px"><button type="button" class="btn bsm" onclick="closeTaskModal()">'+closeLbl+'</button></div>';
+    if(tipo!=='act'&&(window._conArchItems||[]).length&&typeof initConPanelArchivosPreview==='function')
+      setTimeout(function(){initConPanelArchivosPreview(taskId||null);},80);
   };
   const yaMem=tipo==='act'
     ?((typeof getActLibreByCodigo==='function'&&getActLibreByCodigo(expId))

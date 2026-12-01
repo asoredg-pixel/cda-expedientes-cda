@@ -51,9 +51,19 @@ describe('Asociar → Consultar: añadir actividad', () => {
 
   it('renderPreview incluye botón cuando se permite', () => {
     const src = consulta
-    expect(src).toMatch(/puedeAnadirActividad/)
+    expect(src).toMatch(/puedeAnadirActividad|Añadir actividad/)
     expect(src).toMatch(/openAnadirActividadDesdeAsocConsulta/)
     expect(src).toMatch(/submitAnadirActividadDesdeAsocConsulta/)
     expect(src).toMatch(/Vuelve a la revisión en curso|vuelve a la revisión/)
+  })
+
+  it('preview de consulta replica menú Consulta (archivos, registro, trazabilidad)', () => {
+    const src = consulta
+    expect(src).toMatch(/renderConPanelDocumentosBlock/)
+    expect(src).toMatch(/renderConsultaResumenExp/)
+    expect(src).toMatch(/renderTaskAsocConsultaItem/)
+    expect(src).toMatch(/renderTaskHistorialHtml/)
+    expect(src).toMatch(/renderInteresadoView/)
+    expect(src).toMatch(/Documentos \/ archivos|con-panel-archivos/)
   })
 })
