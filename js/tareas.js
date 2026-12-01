@@ -214,7 +214,10 @@ function filtrarActsPred(inp){
   let deptoId=getDeptoOperativo();
   const modalCtx=window._taskModalCtx;
   if(modalCtx&&modalCtx.mode==='crearActLibre')deptoId=deptoActivo;
-  else if(modalCtx&&modalCtx.mode==='entregaResponsable')deptoId=typeof getDeptoOperativo==='function'?getDeptoOperativo():deptoActivo;
+  else if(modalCtx&&modalCtx.mode==='anadirActAsocConsulta'&&modalCtx.targetExpId){
+    const exAsoc=typeof getExpById==='function'?getExpById(modalCtx.targetExpId):null;
+    if(exAsoc&&exAsoc._depto)deptoId=exAsoc._depto;
+  }else if(modalCtx&&modalCtx.mode==='entregaResponsable')deptoId=typeof getDeptoOperativo==='function'?getDeptoOperativo():deptoActivo;
   else if(modalCtx&&(modalCtx.mode==='editarActTask'||modalCtx.mode==='editarActLibre')&&modalCtx.taskId){
     const t=getTaskAny(modalCtx.expId,modalCtx.taskId);
     if(t){

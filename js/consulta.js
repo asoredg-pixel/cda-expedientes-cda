@@ -1538,8 +1538,159 @@ function renderReviewAsocConsultaPreview(expId,taskId,tipo){
     '<div style="font-size:13px;font-weight:600;margin-bottom:6px">'+escAttr(typeof getNom==='function'?getNom(e):'')+'</div>'+
     (tram?'<div style="font-size:12px;color:var(--tx2);margin-bottom:10px">'+escAttr(tram.nombre)+(e._subclase?' · '+escAttr(e._subclase):'')+'</div>':'')+
     (typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)&&typeof renderConPanelPqrsExtras==='function'?renderConPanelPqrsExtras(e):'');
-  return '<div class="review-asoc-consulta-full">'+hdr+renderConPanelExpContent(e,{foldOpen:true})+'</div>';
+  const puedeAnadir=typeof reviewAsocPuedeAnadirActividad==='function'&&reviewAsocPuedeAnadirActividad();
+  return '<div class="review-asoc-consulta-full">'+hdr+renderConPanelExpContent(e,{foldOpen:true,puedeAnadirActividad:puedeAnadir})+'</div>';
 }
+/** Formulario para asignar una actividad al expediente/PQRSD consultado desde Asociar. */
+function openAnadirActividadDesdeAsocConsulta(targetExpId){
+  targetExpId=String(targetExpId||'').trim();
+  if(!targetExpId){notif('Expediente no indicado','err');return;}
+  if(typeof reviewAsocPuedeAnadirActividad==='function'&&!reviewAsocPuedeAnadirActividad()){
+    notif('Solo el encargado puede añadir actividades','err');return;
+  }
+  const e=(typeof getExpById==='function'?getExpById(targetExpId):null)
+    ||(typeof findExpByNumPlain==='function'?findExpByNumPlain(targetExpId):null);
+  if(!e){notif('Expediente no encontrado','err');return;}
+  const ov=document.getElementById('task-modal-overlay');
+  const tit=document.getElementById('task-modal-title');
+  const body=document.getElementById('task-modal-body');
+  const modal=ov?ov.querySelector('.task-modal'):null;
+  if(!ov||!body)return;
+  const deptoId=e._depto||(typeof deptoActivo!=='undefined'?deptoActivo:'guaviare');
+  const names=typeof getAsignablesActividad==='function'?getAsignablesActividad(deptoId)
+    :(typeof getContratistasAsignables==='function'?getContratistasAsignables(deptoId):[]);
+  const encNom=typeof getEncargadoDepto==='function'?String(getEncargadoDepto(deptoId)||'').trim():'';
+  const respChecks=names.length
+    ?names.map(function(n){
+      return '<label class="act-libre-resp-row"><input type="checkbox" class="asoc-anadir-act-resp-cb" value="'+escAttr(n)+'">'+
+        '<span class="act-libre-resp-nom">'+escAttr(n)+(encNom&&typeof agendaNorm==='function'&&agendaNorm(n)===agendaNorm(encNom)?' <span style="color:var(--bl);font-size:10px">(encargado)</span>':'')+'</span></label>';
+    }).join('')
+    :'<div style="padding:10px;font-size:12px;color:var(--tx3)">No hay responsables configurados en el departamento.</div>';
+  const plazoHtml=typeof actLibrePlazoFieldsHtml==='function'?actLibrePlazoFieldsHtml(null)
+    :'<div class="fld" style="margin-bottom:8px"><label>Plazo (días)</label><input type="number" id="act-libre-plazo" min="1" step="1" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:var(--r)"></div>';
+  const closeLbl=(typeof taskModalCloseBtnLabel==='function')?taskModalCloseBtnLabel():'Cancelar';
+  if(tit)tit.textContent='➕ Añadir actividad · '+e._exp;
+  if(modal){modal.classList.add('task-modal-wide');modal.classList.add('enviar-modal-only');modal.classList.add('review-asoc-consulta-modal');}
+  body.innerHTML=
+    '<div class="review-asoc-consulta-body">'+
+    '<div style="font-size:12px;color:var(--tx2);margin-bottom:10px;padding:8px 10px;background:var(--sf2,var(--sf));border:1px solid var(--bd);border-radius:var(--r)">'+
+    'Asignará la actividad a <strong style="font-family:\'DM Mono\',monospace">'+escAttr(e._exp)+'</strong>'+
+    (typeof getNom==='function'?' · '+escAttr(getNom(e)):'')+
+    '. Al guardar volverá al expediente que está revisando o ejecutando.</div>'+
+    '<div class="fld" style="margin-bottom:8px"><label>Actividad</label><div class="act-wrap">'+
+    '<input type="text" id="asoc-anadir-act-nombre" data-sug-src="exp" placeholder="Buscar actividad…" oninput="filtrarActsPred(this)" onfocus="filtrarActsPred(this)" onblur="setTimeout(function(){hideActsPred(this);},160)" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:var(--r)"></div></div>'+
+    '<div class="fld" style="margin-bottom:8px"><label>Detalle (opcional)</label>'+
+    '<input type="text" id="asoc-anadir-act-detalle" placeholder="Detalles adicionales" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:var(--r)"></div>'+
+    '<div class="fld" style="margin-bottom:8px"><label>Responsables (marque uno o varios)</label>'+
+    '<div id="asoc-anadir-act-resps" class="act-libre-resps-box">'+respChecks+'</div></div>'+
+    '<div class="fld" id="asoc-anadir-act-modo-wrap" style="margin-bottom:8px;display:none"><label>Modo de entrega (varios responsables)</label>'+
+    '<select id="asoc-anadir-act-modo" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:var(--r)">'+
+    '<option value="individual">Individual — cada uno entrega por aparte</option>'+
+    '<option value="unificada">Unificada — con una entrega se cierra para todos</option></select></div>'+
+    plazoHtml+
+    '<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px" title="Atender en el menor tiempo posible">'+
+    '<input type="checkbox" id="asoc-anadir-act-prior"> ⚡ Actividad prioritaria</label>'+
+    '</div>'+
+    '<div class="fx" style="gap:8px;margin-top:12px;flex-wrap:wrap">'+
+    '<button type="button" class="btn bsm bp" onclick="submitAnadirActividadDesdeAsocConsulta()">Asignar actividad</button>'+
+    '<button type="button" class="btn bsm" onclick="reviewAsocVolverConsultaPreview(\''+jsStr(e._exp)+'\')">← Volver a consulta</button>'+
+    '<button type="button" class="btn bsm" onclick="closeTaskModal()">'+closeLbl+'</button></div>';
+  window._taskModalCtx=Object.assign({},window._taskModalCtx||{},{
+    mode:'anadirActAsocConsulta',
+    targetExpId:e._exp,
+    sourceExp:(window._reviewAsocCtx&&window._reviewAsocCtx.sourceExp)||(window._taskModalCtx&&window._taskModalCtx.expId)||'',
+    sourceTaskId:(window._reviewAsocCtx&&window._reviewAsocCtx.taskId)||(window._taskModalCtx&&window._taskModalCtx.taskId)||''
+  });
+  const syncModo=function(){
+    const n=document.querySelectorAll('.asoc-anadir-act-resp-cb:checked').length;
+    const wrap=document.getElementById('asoc-anadir-act-modo-wrap');
+    if(wrap)wrap.style.display=n>1?'':'none';
+  };
+  body.querySelectorAll('.asoc-anadir-act-resp-cb').forEach(function(cb){
+    cb.addEventListener('change',syncModo);
+  });
+  if(typeof syncActLibrePlazoModo==='function')syncActLibrePlazoModo();
+  if(typeof reviewStackEnsureTaskModalFront==='function')reviewStackEnsureTaskModalFront();
+}
+window.openAnadirActividadDesdeAsocConsulta=openAnadirActividadDesdeAsocConsulta;
+function reviewAsocVolverConsultaPreview(expId){
+  expId=String(expId||(window._taskModalCtx&&window._taskModalCtx.targetExpId)||'').trim();
+  const tit=document.getElementById('task-modal-title');
+  const body=document.getElementById('task-modal-body');
+  if(!body||!expId)return;
+  if(tit)tit.textContent='🔍 Consulta · '+expId;
+  const closeLbl=(typeof taskModalCloseBtnLabel==='function')?taskModalCloseBtnLabel():'Cerrar';
+  body.innerHTML='<div class="review-asoc-consulta-body">'+renderReviewAsocConsultaPreview(expId,'','exp')+'</div>'+
+    '<div style="margin-top:12px"><button type="button" class="btn bsm" onclick="closeTaskModal()">'+closeLbl+'</button></div>';
+  window._taskModalCtx=Object.assign({},window._taskModalCtx||{},{mode:'reviewAsocConsulta',targetExpId:expId});
+}
+window.reviewAsocVolverConsultaPreview=reviewAsocVolverConsultaPreview;
+function submitAnadirActividadDesdeAsocConsulta(){
+  if(typeof reviewAsocPuedeAnadirActividad==='function'&&!reviewAsocPuedeAnadirActividad()){
+    notif('Solo el encargado puede añadir actividades','err');return;
+  }
+  const ctx=window._taskModalCtx||{};
+  const expId=String(ctx.targetExpId||'').trim();
+  const e=(typeof getExpById==='function'?getExpById(expId):null)
+    ||(typeof findExpByNumPlain==='function'?findExpByNumPlain(expId):null);
+  if(!e){notif('Expediente no encontrado','err');return;}
+  const act=String((document.getElementById('asoc-anadir-act-nombre')||{}).value||'').trim();
+  const det=String((document.getElementById('asoc-anadir-act-detalle')||{}).value||'').trim();
+  const responsables=[].slice.call(document.querySelectorAll('.asoc-anadir-act-resp-cb:checked'))
+    .map(function(el){return String(el.value||'').trim();}).filter(Boolean);
+  const plazoMeta=typeof readActLibrePlazoVence==='function'?readActLibrePlazoVence():{ok:true,plazo:'',vence:''};
+  if(!plazoMeta.ok){notif(plazoMeta.err||'Revise el plazo','err');return;}
+  if(!act){notif('Indique la actividad','err');return;}
+  if(!responsables.length){notif('Seleccione al menos un responsable','err');return;}
+  const prior=!!((document.getElementById('asoc-anadir-act-prior')||{}).checked);
+  const modoEl=document.getElementById('asoc-anadir-act-modo');
+  const entregaModo=(modoEl&&responsables.length>1)?modoEl.value:'individual';
+  const por=typeof taskComentarioAutor==='function'?taskComentarioAutor()
+    :(typeof responsableActivo!=='undefined'?responsableActivo:'');
+  // PQRSD abierta + «Atender / Oficio de respuesta»: usar asignación de bandeja (no duplicar)
+  if(typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)&&!(typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e))
+    &&(act.startsWith('Atender PQRSD')||/^Oficio de respuesta\b/i.test(act))
+    &&typeof openAsignarPqrsOficinaModal==='function'){
+    if(prior)e._pqrs_prioritaria=true;
+    closeTaskModal();
+    setTimeout(function(){openAsignarPqrsOficinaModal(e._exp);},0);
+    return;
+  }
+  const t=typeof normalizeTask==='function'?normalizeTask({
+    id:typeof genTaskId==='function'?genTaskId():('tk_'+Date.now()),
+    actividad:act,detalle:det,desc:act+(det?' — '+det:''),
+    responsable:responsables[0],responsables:responsables,
+    asignados:responsables.map(function(n){return{nombre:n,fechaReportada:'',fechaAtendida:'',estado:'pendiente'};}),
+    entregaModo:entregaModo,plazoDias:plazoMeta.plazo,vence:plazoMeta.vence||'',prioritaria:prior,
+    fechaAtendida:'',fechaReportada:'',estado:'En ejecución',eliminada:false,creadaPorEncargado:true,
+    comentarios:[],
+    historial:[{tipo:'asignacion',fecha:typeof hoy==='function'?hoy():'',ts:Date.now(),por:por,nota:'Asignada a '+responsables.join(', ')+' (desde Asociar · consulta)'}],
+    soportes:[],notasDoc:[]
+  }):null;
+  if(!t){notif('No se pudo crear la actividad','err');return;}
+  if(!Array.isArray(e.tasks))e.tasks=[];
+  e.tasks.push(t);
+  if(typeof persistExpedienteGranular==='function')persistExpedienteGranular(e,false);
+  else if(typeof saveLS==='function')saveLS();
+  if(typeof logAudit==='function')logAudit('Actividad asignada ['+e._exp+'] '+act+' → '+responsables.join(', '),'expedientes',e._exp);
+  const sourceExp=String(ctx.sourceExp||(window._reviewAsocCtx&&window._reviewAsocCtx.sourceExp)||'').trim();
+  const sourceTask=String(ctx.sourceTaskId||(window._reviewAsocCtx&&window._reviewAsocCtx.taskId)||'').trim();
+  notif('Actividad asignada en '+e._exp+' a '+responsables.join(', ')+'. Vuelve a la revisión en curso.','ok');
+  // Cierra la capa de consulta/formulario y restaura el modal de Por revisar / Por ejecutar
+  if(typeof closeTaskModal==='function')closeTaskModal();
+  if(typeof renderActividades==='function')renderActividades();
+  // Reabrir Asociar del expediente en revisión para seguir vinculando sin perder el contexto
+  if(sourceExp&&sourceTask&&typeof taskModalIsReviewOpen==='function'&&taskModalIsReviewOpen()
+    &&typeof taskReviewOpenSidePanel==='function'){
+    setTimeout(function(){
+      if(typeof taskReviewOpenSidePanel==='function')taskReviewOpenSidePanel('asociar',sourceExp,sourceTask);
+      else if(typeof renderReviewAsocPickPanel==='function')renderReviewAsocPickPanel();
+    },100);
+  }else if(typeof renderReviewAsocPickPanel==='function'&&document.getElementById('review-asoc-list')){
+    renderReviewAsocPickPanel();
+  }
+}
+window.submitAnadirActividadDesdeAsocConsulta=submitAnadirActividadDesdeAsocConsulta;
 /** Misma vista que Consulta: si el asociado no está en memoria, un getDoc (traerExpedienteSiFalta). */
 function reviewAsocVerConsulta(expId,taskId,tipo){
   expId=String(expId||'').trim();
@@ -1967,6 +2118,17 @@ function renderConPanelPqrsActividadesResumen(e){
   if(!rows)rows='<div style="font-size:12px;color:var(--tx3)">Sin contratistas asignados — use «Asignar responsable» arriba</div>';
   return '<details class="con-fold"><summary>Responsables asignados ('+tasks.length+')</summary><div class="item-fold-body">'+rows+'</div></details>';
 }
+/** Encargado NCA en revisión/ejecución: puede añadir actividad al expediente consultado desde Asociar. */
+function reviewAsocPuedeAnadirActividad(){
+  if(typeof esModoResponsable==='function'&&esModoResponsable())return false;
+  if(typeof esJurisdiccional==='function'&&esJurisdiccional())return false;
+  if(typeof esModoCiudadano==='function'&&esModoCiudadano())return false;
+  if(typeof puedeGestionarActividadesDepto==='function'&&puedeGestionarActividadesDepto())return true;
+  if(typeof esVistaActividadesDepto==='function'&&esVistaActividadesDepto())return true;
+  if(typeof esAdministrador==='function'&&esAdministrador())return true;
+  return false;
+}
+window.reviewAsocPuedeAnadirActividad=reviewAsocPuedeAnadirActividad;
 function renderConPanelExpContent(e,opts){
   opts=opts||{};
   migrarInfoTecExpediente(e);
@@ -1975,7 +2137,12 @@ function renderConPanelExpContent(e,opts){
   const actHtml=tasks.length?tasks.map(t=>renderTaskConsultaItem(e,t,'')).join(''):'<div style="font-size:12px;color:var(--tx3);padding:6px 0">Sin actividades</div>';
   const pendAct=tasks.filter(t=>estadoTask(t)!=='Atendida').length;
   const foldOpen=opts.foldOpen===true;
-  const actBlock='<details class="con-fold con-act-fold"'+(foldOpen&&pendAct?' open':'')+'><summary>Actividades asignadas ('+tasks.length+')'+conActCoEjSummaryHtml(tasks)+'</summary><div class="item-fold-body">'+actHtml+'</div></details>';
+  const anadirAct=opts.puedeAnadirActividad&&e&&e._exp
+    ?('<div class="fx" style="gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center">'+
+      '<button type="button" class="btn bsm bp" onclick="openAnadirActividadDesdeAsocConsulta(\''+jsStr(e._exp)+'\')">➕ Añadir actividad</button>'+
+      '<span style="font-size:11px;color:var(--tx3)">Se asigna a este expediente; al guardar vuelve a la revisión en curso.</span></div>')
+    :'';
+  const actBlock='<details class="con-fold con-act-fold"'+(foldOpen||anadirAct?' open':'')+'><summary>Actividades asignadas ('+tasks.length+')'+conActCoEjSummaryHtml(tasks)+'</summary><div class="item-fold-body">'+actHtml+anadirAct+'</div></details>';
   const docsPqrs=esPqrsSecretaria(e)?htmlPqrsDocumentoEnPanel(e).replace(' open','').replace('<details class="con-fold" open>','<details class="con-fold">'):'';
   return (ter?'<div style="margin-bottom:.65rem">'+termsBar(ter)+'</div>':'')+
     '<details class="con-fold"'+(foldOpen?' open':'')+'><summary>Línea de tiempo del trámite</summary><div class="item-fold-body">'+renderFullTimeline(e)+'</div></details>'+
