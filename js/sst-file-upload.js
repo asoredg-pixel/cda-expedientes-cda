@@ -400,12 +400,16 @@ async function sstFileTryUpload(ctxKey, listId, getUploadCtx) {
         if (uploadCtx.biblioteca) bibliotecaUploaded = true;
       }
     } catch (err) {
-      // Mantener como local con ✓: el envío puede adjuntar el archivo y subir a Drive al registrar.
+      // Mantener como local: el envío puede reintentar; si es 403 por alcance, pedir Autorizar Drive.
       it.state = 'local';
       it.error = (err && err.message) ? err.message : 'Error al subir';
       it.pct = 0;
       console.warn('sstFileTryUpload:', it.nombre, err);
-      if (typeof notif === 'function') {
+      const em = String((err && err.message) || err || '');
+      if (typeof alertErrorDriveAdjunto === 'function'
+        && /403|permission|forbidden|drive_write_scope|fileNotWritable|insufficient/i.test(em)) {
+        alertErrorDriveAdjunto(err);
+      } else if (typeof notif === 'function') {
         notif('«' + (it.nombre || 'Archivo') + '» quedó en el formulario; se subirá al registrar/enviar.', 'warn');
       }
     }

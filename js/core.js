@@ -20012,13 +20012,31 @@ function _pqrsEsErrorPermisoDrive(err){
 function alertErrorDriveAdjunto(err){
   const raw=String((err&&err.message)||err||'').trim();
   const sinToken=/sin token|conecte su correo|token gmail/i.test(raw);
+  const needWriteScope=/drive_write_scope_required/i.test(raw)
+    ||(typeof gmailHasDriveWriteScope==='function'&&!gmailHasDriveWriteScope()
+      &&/403|permission|forbidden|fileNotWritable|insufficient/i.test(raw));
+  // Pedir alcance /auth/drive: drive.file no escribe en carpetas PQRSD creadas por Secretaría
+  if(needWriteScope&&typeof confirmPrecaucion==='function'&&typeof gmailReconectarDriveEscritura==='function'){
+    confirmPrecaucion({
+      title:'Autorizar escritura en Drive',
+      message:'Su conexión actual permite ver la carpeta PQRSD, pero no cargar archivos en ella (límite de Google con el permiso anterior). Pulse Autorizar: se abrirá Google para conceder escritura. Luego vuelva a seleccionar el archivo o pulse Enviar.',
+      detail:'Correo conectado: use el mismo correo autorizado del responsable.',
+      confirmLabel:'Autorizar Drive',
+      tone:'warn'
+    },function(){
+      gmailReconectarDriveEscritura(function(ok){
+        if(!ok&&typeof notif==='function')
+          notif('No se concedió escritura en Drive. Reintente Autorizar o contacte al administrador.','err');
+      });
+    });
+    return;
+  }
   const esPerm=!sinToken&&(_pqrsEsErrorPermisoDrive(err)||/insufficient permissions|crear carpeta|403|forbidden|no tiene acceso|sin_acceso_drive|fileNotWritable/i.test(raw));
   const msg=sinToken
     ?'Conecte su correo institucional (menú Drive) e intente de nuevo cargar el archivo.'
     :(esPerm
       ?'No se puede cargar el archivo: no tiene permisos de escritura en la carpeta Drive de esta PQRSD. Verifique que su correo conectado sea el autorizado y contacte al administrador si persiste.'
       :('No se pudo subir el archivo al Drive institucional. Intente de nuevo o contacte al administrador.'+(raw?' ('+raw.slice(0,100)+')':'')));
-  // Solo notificación al fallar la carga (sin modal de «carpeta raíz»).
   if(typeof notif==='function')notif(msg,'err');
   else if(typeof confirmPrecaucion==='function'){
     confirmPrecaucion({

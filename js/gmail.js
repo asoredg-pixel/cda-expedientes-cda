@@ -6,8 +6,9 @@
 // REQUISITO (configuración única en Google Cloud Console):
 //   1. Habilitar Gmail API, Google Drive API, Google Sheets API y Google Calendar API.
 //   2. Pantalla de consentimiento OAuth → agregar scopes:
-//      gmail.modify · gmail.send · drive.file · drive.readonly · spreadsheets · calendar.events
-//      (drive.readonly permite explorar carpetas compartidas / «cualquiera con el enlace»)
+//      gmail.modify · gmail.send · drive · drive.file · drive.readonly · spreadsheets · calendar.events
+//      (drive = escritura en carpetas PQRSD compartidas / Unidad compartida;
+//       drive.file solo alcanza archivos creados por la app — no basta para corregir en Respuesta)
 //   3. Agregar usuarios de prueba: cdaguaviare1@gmail.com + correo secretaria.
 //   4. Credencial OAuth web → Orígenes autorizados:
 //      https://asoredg-pixel.github.io
@@ -23,9 +24,12 @@ const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploa
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
 const GMAIL_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const GMAIL_DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+/** Escritura en carpetas compartidas (PQRSD Respuesta). No confundir con drive.file. */
+const GMAIL_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.modify',
   'https://www.googleapis.com/auth/gmail.send',
+  GMAIL_DRIVE_SCOPE,
   'https://www.googleapis.com/auth/drive.file',
   GMAIL_DRIVE_READONLY_SCOPE,
   'https://www.googleapis.com/auth/spreadsheets',
@@ -389,6 +393,12 @@ function gmailHasDriveReadonlyScope() {
   if (!s) return false;
   return /drive\.readonly|\/auth\/drive(\s|$)/.test(s);
 }
+/** ¿Tiene alcance completo /auth/drive (escritura en carpetas PQRSD ajenas)? drive.file no cuenta. */
+function gmailHasDriveWriteScope() {
+  const s = (gmailGetStoredScopes() + ' ' + (typeof gmailOfiGetStoredScopes === 'function' ? gmailOfiGetStoredScopes() : '')).trim();
+  if (!s) return false;
+  return /\/auth\/drive(?:\s|$)/.test(s);
+}
 /** Reconecta OAuth pidiendo drive.readonly (necesario para carpetas compartidas). */
 function gmailReconectarDriveReadonly(cb) {
   const useOfi = typeof gmailOfiIsTokenValid === 'function' && gmailOfiIsTokenValid()
@@ -407,9 +417,38 @@ function gmailReconectarDriveReadonly(cb) {
   };
   _gmailStartOAuth(scope, done, 'consent');
 }
+/**
+ * Reconecta pidiendo /auth/drive (escritura en Respuesta PQRSD compartida).
+ * Obligatorio para responsables al corregir entregas en carpetas creadas por Secretaría.
+ */
+function gmailReconectarDriveEscritura(cb) {
+  const useOfi = !(typeof esSecretaria === 'function' && esSecretaria());
+  const scope = useOfi
+    ? (typeof GMAIL_OFI_SCOPES !== 'undefined' ? GMAIL_OFI_SCOPES : GMAIL_SCOPES)
+    : GMAIL_SCOPES;
+  const done = async function(tok, exp) {
+    let ok = false;
+    if (useOfi && typeof _gmailOfiValidarYGuardarToken === 'function') {
+      ok = await _gmailOfiValidarYGuardarToken(tok, exp);
+    } else if (useOfi && typeof gmailOfiSetToken === 'function') {
+      gmailOfiSetToken(tok, exp, null, scope);
+      ok = true;
+    } else {
+      gmailSetToken(tok, exp, scope);
+      ok = true;
+    }
+    if (ok && typeof sstFinalizeGmailConnect === 'function') sstFinalizeGmailConnect();
+    if (ok && typeof notif === 'function')
+      notif('Escritura en Drive autorizada. Vuelva a cargar el archivo o pulse Enviar.','ok');
+    if (typeof cb === 'function') cb(!!ok && gmailHasDriveWriteScope());
+  };
+  _gmailStartOAuth(scope, done, 'consent');
+}
 window.gmailHasCalendarScope = gmailHasCalendarScope;
 window.gmailHasDriveReadonlyScope = gmailHasDriveReadonlyScope;
+window.gmailHasDriveWriteScope = gmailHasDriveWriteScope;
 window.gmailReconectarDriveReadonly = gmailReconectarDriveReadonly;
+window.gmailReconectarDriveEscritura = gmailReconectarDriveEscritura;
 window.gmailGetStoredScopes = gmailGetStoredScopes;
 function _gmailScheduleTokenWarning(expMs) {
   // Sin renovación automática ni avisos: al vencer solo se marca Drive desconectado.
@@ -3599,7 +3638,14 @@ async function driveUploadInstitutional(blob, filename, mimeType, tipo, pqrsNum,
   const up = await fetch(DRIVE_UPLOAD_URL, {
     method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form
   });
-  if (!up.ok) { const t = await up.text().catch(function() { return ''; }); throw new Error('Drive upload ' + up.status + ': ' + t.slice(0, 120)); }
+  if (!up.ok) {
+    const t = await up.text().catch(function() { return ''; });
+    // drive.file ve la carpeta (readonly) pero no escribe en Respuesta creada por Secretaría
+    if (up.status === 403 && typeof gmailHasDriveWriteScope === 'function' && !gmailHasDriveWriteScope()) {
+      throw new Error('drive_write_scope_required');
+    }
+    throw new Error('Drive upload ' + up.status + ': ' + t.slice(0, 120));
+  }
   const file = await up.json();
 
   // Compartir como lector público (anyoneWithLink) — consulta ciudadana
@@ -5809,10 +5855,11 @@ const GMAIL_OFI_TOKEN_KEY = 'sst_gmail_ofi_token';
 const GMAIL_OFI_TOKEN_EXP_KEY = 'sst_gmail_ofi_exp';
 const GMAIL_OFI_ACCOUNT_KEY = 'sst_gmail_ofi_account';
 const GMAIL_OFI_SCOPES_KEY = 'sst_gmail_ofi_scopes';
-// drive.file: upload y crear carpetas; drive.readonly: ver carpetas compartidas
+// drive: escritura en carpetas PQRSD compartidas; drive.file/readonly: compatibilidad
 const GMAIL_OFI_SCOPES = [
   'https://www.googleapis.com/auth/gmail.modify',
   'https://www.googleapis.com/auth/gmail.send',
+  GMAIL_DRIVE_SCOPE,
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/spreadsheets'
