@@ -17,7 +17,9 @@
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+// supportsAllDrives: sin esto, subir a carpetas de Unidad compartida (PQRSD) falla 403
+// aunque el usuario tenga editor — p. ej. corrección de respuesta (FB260679 / responsables).
+const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true';
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
 const GMAIL_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const GMAIL_DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -2936,7 +2938,7 @@ async function driveUploadExpedienteActividad(blob, origName, mimeType, e, task,
   const meta = { name: filename, mimeType: mimeType || 'application/octet-stream', parents: [parentId] };
   form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
   form.append('file', blob instanceof Blob ? blob : new Blob([blob], { type: mimeType }));
-  const up = await fetch(DRIVE_UPLOAD_URL + '&supportsAllDrives=true', {
+  const up = await fetch(DRIVE_UPLOAD_URL, {
     method: 'POST', headers: { 'Authorization': 'Bearer ' + token }, body: form
   });
   if (!up.ok) {
@@ -3214,25 +3216,33 @@ async function driveEnsurePqrsExpedienteFolders(tipo, pqrsNum, nombreCarpeta, fe
   const tipoS = String(tipo || 'radicacion_otro');
   const numS = String(pqrsNum || '').trim();
 
-  // Reutilizar carpetas ya guardadas en el expediente (evita Radicacion (1) al responder desde otra cuenta)
-  if (expRef && expRef._pqrs_drive_solicitud_folder_id && expRef._pqrs_drive_respuesta_folder_id) {
-    const pqrsId = expRef._pqrs_drive_folder_id || '';
-    const result = {
-      pqrsFolderId: pqrsId,
-      pqrsFolderLink: expRef._pqrs_drive_folder_link || (pqrsId ? 'https://drive.google.com/drive/folders/' + pqrsId : ''),
-      solicitudFolderId: expRef._pqrs_drive_solicitud_folder_id,
-      solicitudFolderLink: 'https://drive.google.com/drive/folders/' + expRef._pqrs_drive_solicitud_folder_id,
-      respuestaFolderId: expRef._pqrs_drive_respuesta_folder_id,
-      respuestaFolderLink: 'https://drive.google.com/drive/folders/' + expRef._pqrs_drive_respuesta_folder_id,
-      pathLabel: expRef._pqrs_drive_path_label || ''
-    };
-    _drivePersistPqrsFoldersOnExp(expRef, result);
-    return result;
-  }
-
   const token = _driveGetBestToken();
   if (!token) {
-    throw new Error('Conecte su correo Gmail/Drive (oficina o Secretaría) con acceso a la carpeta para crear o usar carpetas PQRSD.');
+    throw new Error('Sin token Gmail/Drive. Conecte su correo institucional (menú Drive) e intente de nuevo.');
+  }
+
+  // Reutilizar carpetas ya guardadas (evita Radicacion (1) al corregir desde el responsable).
+  // Verificar con el token actual: si no las ve, no forzar alta bajo la raíz (403 en Unidad compartida).
+  if (expRef && expRef._pqrs_drive_solicitud_folder_id && expRef._pqrs_drive_respuesta_folder_id) {
+    const solOk = await _driveVerifyFolderId(token, expRef._pqrs_drive_solicitud_folder_id);
+    const resOk = await _driveVerifyFolderId(token, expRef._pqrs_drive_respuesta_folder_id);
+    if (solOk && resOk) {
+      const pqrsId = expRef._pqrs_drive_folder_id || '';
+      const result = {
+        pqrsFolderId: pqrsId,
+        pqrsFolderLink: expRef._pqrs_drive_folder_link || (pqrsId ? 'https://drive.google.com/drive/folders/' + pqrsId : ''),
+        solicitudFolderId: expRef._pqrs_drive_solicitud_folder_id,
+        solicitudFolderLink: 'https://drive.google.com/drive/folders/' + expRef._pqrs_drive_solicitud_folder_id,
+        respuestaFolderId: expRef._pqrs_drive_respuesta_folder_id,
+        respuestaFolderLink: 'https://drive.google.com/drive/folders/' + expRef._pqrs_drive_respuesta_folder_id,
+        pathLabel: expRef._pqrs_drive_path_label || ''
+      };
+      _drivePersistPqrsFoldersOnExp(expRef, result);
+      return result;
+    }
+    console.warn('driveEnsurePqrsExpedienteFolders: carpetas guardadas no accesibles con el token actual; se reintentará resolver.', {
+      sol: expRef._pqrs_drive_solicitud_folder_id, res: expRef._pqrs_drive_respuesta_folder_id, solOk: solOk, resOk: resOk
+    });
   }
 
   if (expRef && expRef._pqrs_drive_folder_id) {
@@ -3594,7 +3604,7 @@ async function driveUploadInstitutional(blob, filename, mimeType, tipo, pqrsNum,
 
   // Compartir como lector público (anyoneWithLink) — consulta ciudadana
   try {
-    await fetch(DRIVE_API_BASE + '/files/' + file.id + '/permissions', {
+    await fetch(DRIVE_API_BASE + '/files/' + file.id + '/permissions?supportsAllDrives=true', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: 'reader', type: 'anyone' })

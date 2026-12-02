@@ -20005,22 +20005,26 @@ function renderTaskChatUnificadoHtml(expId,taskId,t){
 }
 function _pqrsEsErrorPermisoDrive(err){
   const msg=String((err&&err.message)||err||'').toLowerCase();
-  return /insufficient permissions|permission|no se pudo crear carpeta|access denied|403|forbidden|no tiene acceso|drive/i.test(msg)
-    &&(/permission|permiso|forbidden|403|insufficient|crear carpeta|parent/i.test(msg)||/drive/i.test(msg));
+  // No tratar «Sin token Gmail/Drive» ni fallos genéricos como «sin permisos de carpeta».
+  if(/sin token|conecte su correo|token gmail/i.test(msg))return false;
+  return /insufficient permissions|permission denied|access denied|403|forbidden|no tiene acceso|sin_acceso_drive|no se pudo crear carpeta|insufficientFilePermissions|fileNotWritable/i.test(msg);
 }
 function alertErrorDriveAdjunto(err){
   const raw=String((err&&err.message)||err||'').trim();
-  const esPerm=_pqrsEsErrorPermisoDrive(err)||/insufficient permissions|crear carpeta|403|forbidden|no tiene acceso|sin_acceso_drive/i.test(raw);
-  const msg=esPerm
-    ?'No se puede cargar el archivo: no tiene permisos de Drive. Contacte con el administrador.'
-    :('No se pudo subir el archivo al Drive institucional. Intente de nuevo o contacte al administrador.');
+  const sinToken=/sin token|conecte su correo|token gmail/i.test(raw);
+  const esPerm=!sinToken&&(_pqrsEsErrorPermisoDrive(err)||/insufficient permissions|crear carpeta|403|forbidden|no tiene acceso|sin_acceso_drive|fileNotWritable/i.test(raw));
+  const msg=sinToken
+    ?'Conecte su correo institucional (menú Drive) e intente de nuevo cargar el archivo.'
+    :(esPerm
+      ?'No se puede cargar el archivo: no tiene permisos de escritura en la carpeta Drive de esta PQRSD. Verifique que su correo conectado sea el autorizado y contacte al administrador si persiste.'
+      :('No se pudo subir el archivo al Drive institucional. Intente de nuevo o contacte al administrador.'+(raw?' ('+raw.slice(0,100)+')':'')));
   // Solo notificación al fallar la carga (sin modal de «carpeta raíz»).
   if(typeof notif==='function')notif(msg,'err');
   else if(typeof confirmPrecaucion==='function'){
     confirmPrecaucion({
-      title:esPerm?'Sin permisos de Drive':'Error al subir a Drive',
+      title:sinToken?'Conecte Drive':(esPerm?'Sin permisos de Drive':'Error al subir a Drive'),
       message:msg,
-      detail:raw&&!esPerm?raw.slice(0,180):'',
+      detail:raw&&!esPerm&&!sinToken?raw.slice(0,180):'',
       confirmLabel:'Entendido',
       hideCancel:true,
       tone:'warn'
