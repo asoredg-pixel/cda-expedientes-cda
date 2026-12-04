@@ -5065,12 +5065,13 @@ function vincularActLibreAExpediente(taskId,e){
   }
   e.tasks.push(t);
 
-  // Si la PQRSD aún no está en revisión/firma/notif, pasar a revisión NCA (hay entrega pendiente)
+  // Entrega pendiente → revisión NCA. Si venía de Por firmar, reabre PENDIENTE_REVISION
+  // con este task_id (no dejar la nueva actividad cruzada con la firma anterior).
   if(esPqrs&&typeof setPqrsWorkflow==='function'&&typeof PQRS_WF!=='undefined'){
     const est=typeof estadoTask==='function'?estadoTask(t):t.estado;
     const fase=typeof pqrsWorkflowFase==='function'?pqrsWorkflowFase(e):'';
-    const avanzadas=[PQRS_WF.PARA_FIRMA,PQRS_WF.POR_FIRMAR,PQRS_WF.PENDIENTE_NOTIF,PQRS_WF.LISTA_ENVIO,PQRS_WF.REVISION_FINAL,PQRS_WF.CERRADA];
-    if(est==='Por verificar'&&avanzadas.indexOf(fase)<0){
+    const cerrada=fase===PQRS_WF.CERRADA||fase===PQRS_WF.REVISION_FINAL;
+    if(est==='Por verificar'&&!cerrada){
       const sop=typeof getSoporteActivo==='function'?getSoporteActivo(t):null;
       const docs=[];
       if(sop&&(sop.url||sop.preview||sop.driveLink)){
@@ -5082,7 +5083,13 @@ function vincularActLibreAExpediente(taskId,e){
           tipo:'drive'
         });
       }
-      const patch={fase:PQRS_WF.PENDIENTE_REVISION,entregado_por:t.responsable||por};
+      const patch={
+        fase:PQRS_WF.PENDIENTE_REVISION,
+        entregado_por:t.responsable||por,
+        task_id:String(t.id||'').trim(),
+        impreso:null,listo_firma:null,firma_director:null,firma_fisica:null,
+        revision_nca:null
+      };
       if(docs.length)patch.documentos=docs;
       setPqrsWorkflow(e,patch);
     }

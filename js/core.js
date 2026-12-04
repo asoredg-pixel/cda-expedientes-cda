@@ -1810,6 +1810,49 @@ function pqrsFasePostAprobacionProyeccion(e){
   return f===PQRS_WF.PARA_FIRMA||f===PQRS_WF.VITAL_GESTION||f===PQRS_WF.POR_FIRMAR
     ||f===PQRS_WF.PENDIENTE_NOTIF||f===PQRS_WF.LISTA_ENVIO;
 }
+/**
+ * ¿Se puede «sanear» esta tarea como ya aprobada porque el workflow PQRSD está en firma/notif?
+ * Solo la actividad dueña del workflow (task_id). Nunca una nueva entrega / post-eliminar.
+ */
+function pqrsTaskPuedeHealPostAprobacion(e,t){
+  if(!e||!t||t.eliminada)return false;
+  if(typeof taskEsAtenderPqrs!=='function'||!taskEsAtenderPqrs(t,e))return false;
+  if(typeof estadoTask==='function'&&estadoTask(t)==='Por corregir')return false;
+  if(t.ultimaRevisionDepto&&t.ultimaRevisionDepto.tipo==='corregir')return false;
+  const postOk=(typeof pqrsFasePostAprobacionProyeccion==='function'&&pqrsFasePostAprobacionProyeccion(e))
+    ||(typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e));
+  if(!postOk)return false;
+  // Ya atendida con proyección: nada que sanear
+  if(t._pqrs_proyeccion_atendida&&typeof estadoTask==='function'&&estadoTask(t)==='Atendida')return false;
+  // Tras «Eliminar entrega» queda En ejecución sin reporte: no re-cerrar como sistema
+  const est=typeof estadoTask==='function'?estadoTask(t):String(t.estado||'');
+  if(est==='En ejecución'&&!t.fechaReportada)return false;
+  const hist=t.historial||[];
+  let iElim=-1,iVer=-1,iReenv=-1;
+  for(let i=hist.length-1;i>=0;i--){
+    const h=hist[i];
+    if(!h)continue;
+    if(iElim<0&&(h.tipo==='eliminar_entrega'||h.tipo==='cancelar_autoentrega'))iElim=i;
+    if(iVer<0&&h.tipo==='verificacion')iVer=i;
+    if(iReenv<0&&(h.tipo==='reenvio_verificacion'||h.tipo==='soporte'))iReenv=i;
+    if(iElim>=0&&iVer>=0&&iReenv>=0)break;
+  }
+  // Último hito relevante = eliminar entrega → no heal
+  if(iElim>=0&&iElim>(iVer<0?-1:iVer)&&iElim>(iReenv<0?-1:iReenv))return false;
+  const wf=typeof getPqrsWorkflow==='function'?getPqrsWorkflow(e):{};
+  const wfTid=String(wf.task_id||'').trim();
+  const tid=String(t.id||'').trim();
+  // Solo la actividad vinculada al workflow de firma/notif (evita cruzar «Oficio de respuesta» nuevos)
+  if(wfTid){
+    if(wfTid!==tid)return false;
+  }else{
+    // Sin task_id: solo si esta tarea ya había sido aprobada (no una reentrega fresca)
+    if(!(t._pqrs_proyeccion_atendida||(t.ultimaRevisionDepto&&t.ultimaRevisionDepto.tipo==='aprobada')))
+      return false;
+  }
+  return est==='Por verificar'||!t.fechaAtendida;
+}
+window.pqrsTaskPuedeHealPostAprobacion=pqrsTaskPuedeHealPostAprobacion;
 function pqrsEsNotificadorDesignado(e,nombre){
   if(!e||!nombre)return false;
   const wf=typeof getPqrsWorkflow==='function'?getPqrsWorkflow(e):{};
@@ -9280,6 +9323,12 @@ function taskReviewPorFirmarRailHtml(ref,taskId,t,e){
   h+=typeof taskReviewImpresoRailBtnHtml==='function'?taskReviewImpresoRailBtnHtml(refExp,taskId,t,e):'';
   if(cargarFirmado||(typeof actPuedeCargarFirmadoPorFirmar==='function'&&actPuedeCargarFirmadoPorFirmar()))
     h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn task-review-rail-decision'+(String(window._taskReviewDecisionMode||'')==='atajoFirmado'&&side==='decision'?' on':'')+'" data-side="decision" data-decision-mode="atajoFirmado" title="Cargar documento firmado" onclick="taskReviewOpenDecisionPanel(\'atajoFirmado\',\''+eid+'\',\''+tidJs+'\')">📤</button>';
+  // Encargado NCA: devolver a corregir (mismo flujo que desde Por revisar → Por corregir)
+  const puedeDevFirma=!esModoResponsable()&&!esJurisdiccional()
+    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
+  if(puedeDevFirma)
+    h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn" title="Devolver para corregir (pasa a Por corregir del responsable)" onclick="devolverTaskUnificado(\''+eid+'\',\''+tidJs+'\')">↩</button>';
   if(e&&typeof pqrsOficinaRegresarPorEjecutarBtnHtml==='function')
     h+=pqrsOficinaRegresarPorEjecutarBtnHtml(e,{rail:true});
   if(!esModoResponsable()&&!esJurisdiccional()
@@ -12763,7 +12812,21 @@ function guardarPqrsRespuestaDatos(e,opts,cerrar){
       entrega_n:entregaN,
       entregado_por:responsableActivo||'',
       entregado_en:new Date().toISOString(),
-      task_id:String(opts.taskId||wfPrev.task_id||'').trim()
+      task_id:String(opts.taskId||wfPrev.task_id||'').trim(),
+      // Nueva entrega / reentrega: sale de Por firmar (no heredar impreso/firma de la anterior)
+      impreso:null,
+      listo_firma:null,
+      firma_director:null,
+      firma_fisica:null,
+      revision_nca:null,
+      devolucion_encargado:null,
+      devolucion_director:null,
+      notificar_por:'',
+      notificar_por_propuesto:'',
+      notif_inicio:'',
+      notif_vence:'',
+      notificacion_reportada:null,
+      notificacion_devuelta:null
     };
     if(opts.notifCorreoEntrega===true){
       wfPatch.notif_correo_entrega=true;
@@ -20350,11 +20413,11 @@ function submitEnviarSoporteVerificacion(expId,taskId){
       runCierreUi();
       return;
     }
-    if(!enviarTaskPorVerificar(expId,taskId,adj.links,cmt,requiereLink,driveArchivos||[]))return;
-    if(pqLibre)aplicarLibreEntregaPqrsDatos(expId,taskId,pqLibre);
+    // PQRSD: actualizar workflow a PENDIENTE_REVISION ANTES de marcar Por verificar / render
+    // (si no, el heal «Aprobada · sistema» cierra la entrega nueva al ver aún POR_FIRMAR)
+    let adjDocumentosPqrs=null;
     if(esPqrs&&pq){
-      // Misma regla: no crear «Link Drive» fantasma desde el soporte activo
-      const adjDocumentos=typeof _pqrsBuildAdjDocumentosEntrega==='function'
+      adjDocumentosPqrs=typeof _pqrsBuildAdjDocumentosEntrega==='function'
         ?_pqrsBuildAdjDocumentosEntrega(pq,driveArchivos||[],{driveEstado:'revision'})
         :(function(){
           const out=[];
@@ -20371,17 +20434,19 @@ function submitEnviarSoporteVerificacion(expId,taskId){
           });
           return out;
         })();
-      if(!adjDocumentos.length&&(pq.adj.links||[]).length){
+      if(!adjDocumentosPqrs.length&&(pq.adj.links||[]).length){
         (pq.adj.links||[]).forEach(function(lnk){
           const u=String(lnk||'').trim();
-          if(u)adjDocumentos.push({nombre:'Enlace Drive',driveLink:u,tipo:'link',driveEstado:'revision'});
+          if(u)adjDocumentosPqrs.push({nombre:'Enlace Drive',driveLink:u,tipo:'link',driveEstado:'revision'});
         });
       }
-      // Include Drive-uploaded files with fileId for later renaming by NCA
-      // (ya incluidos arriba vía _pqrsBuildAdjDocumentosEntrega)
       const canalFinal=pq.tipo===PQRS_WF_TIPO.INFORMATIVA?'':pq.canal;
-      guardarPqrsRespuestaDatos(e,{fechaResp:pq.fechaResp,oficioExt:pq.oficioExt,cuerpo:pq.cuerpo,tipo:pq.tipo,canal:canalFinal,nota:cmt,adj:pq.adj,archivos:adjDocumentos,emailTo:pq.emailTo,emailCc:pq.emailCc,emailBcc:pq.emailBcc,emailSubject:pq.emailSubject,notificarPor:pq.notificarPor,notifCorreoEntrega:pq.notifCorreoEntrega,comunicacionInterna:!!pq.comunicacionInterna,comunicacionEntidad:!!pq.comunicacionEntidad,modoCorreo:pq.modoCorreo,reemplazarRevision:reemplazarPqrsEntrega,taskId:taskId},false);
+      guardarPqrsRespuestaDatos(e,{fechaResp:pq.fechaResp,oficioExt:pq.oficioExt,cuerpo:pq.cuerpo,tipo:pq.tipo,canal:canalFinal,nota:cmt,adj:pq.adj,archivos:adjDocumentosPqrs,emailTo:pq.emailTo,emailCc:pq.emailCc,emailBcc:pq.emailBcc,emailSubject:pq.emailSubject,notificarPor:pq.notificarPor,notifCorreoEntrega:pq.notifCorreoEntrega,comunicacionInterna:!!pq.comunicacionInterna,comunicacionEntidad:!!pq.comunicacionEntidad,modoCorreo:pq.modoCorreo,reemplazarRevision:reemplazarPqrsEntrega,taskId:taskId},false);
       window._taskReviewReemplazarEntrega=false;
+    }
+    if(!enviarTaskPorVerificar(expId,taskId,adj.links,cmt,requiereLink,driveArchivos||[]))return;
+    if(pqLibre)aplicarLibreEntregaPqrsDatos(expId,taskId,pqLibre);
+    if(esPqrs&&pq){
       persistExpedienteGranular(e,false);
       renderPqrsOficinaInbox();
       renderSecretariaPqrs();
@@ -21561,14 +21626,17 @@ function limpiarRespuestaEntregaConservandoAlta(e){
   e._pqrs_respuesta_links=[];
   e._pqrs_respuesta_soportes=[];
   if(typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e)&&typeof setPqrsWorkflow==='function'){
+    // Incluye firma/impreso: si quedan, el heal «Aprobada · sistema» vuelve a cerrar la actividad
     setPqrsWorkflow(e,{
       fase:PQRS_WF.SIN_RESPUESTA,
       documentos:[],
       cuerpo:'',
       entregado_por:'',
+      entregado_en:'',
       revision_nca:null,
       fecha_respuesta:'',
       devolucion_director:null,
+      devolucion_encargado:null,
       oficio:'',
       tipo:'',
       canal:'',
@@ -21576,7 +21644,18 @@ function limpiarRespuestaEntregaConservandoAlta(e){
       email_cc:'',
       email_bcc:'',
       email_subject:'',
-      task_id:''
+      task_id:'',
+      entrega_n:0,
+      impreso:null,
+      listo_firma:null,
+      firma_director:null,
+      firma_fisica:null,
+      notificar_por:'',
+      notificar_por_propuesto:'',
+      notif_inicio:'',
+      notif_vence:'',
+      notificacion_reportada:null,
+      notificacion_devuelta:null
     });
   }
 }
@@ -21914,20 +21993,19 @@ async function eliminarEntregaActividad(expId,taskId,opts){
   if(!ok){notif('No se pudo eliminar la entrega','err');return false;}
   if(e&&esPqrs&&typeof limpiarRespuestaEntregaConservandoAlta==='function'){
     const tidLim=String(taskId||t.id||'').trim();
+    const wfLim=typeof getPqrsWorkflow==='function'?getPqrsWorkflow(e):{};
+    const wfTidLim=String(wfLim.task_id||'').trim();
+    const eraWfActiva=!wfTidLim||wfTidLim===tidLim;
     const otrasTrasElim=(e.tasks||[]).some(function(x){
       if(!x||x.eliminada||String(x.id||'')===tidLim)return false;
       const estO=typeof estadoTask==='function'?estadoTask(x):'';
       if(estO==='Por verificar'||estO==='Por corregir')return true;
       return typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(x);
     });
-    if(!otrasTrasElim){
+    // Si era la entrega del workflow (o no hay otra pendiente): volver a SIN_RESPUESTA
+    // (incluye Por firmar / impreso VITAL — evita heal «Aprobada · sistema»)
+    if(eraWfActiva&&!otrasTrasElim){
       limpiarRespuestaEntregaConservandoAlta(e);
-      if(desdeNotif&&typeof setPqrsWorkflow==='function'){
-        setPqrsWorkflow(e,{
-          impreso:null,listo_firma:null,firma_director:null,firma_fisica:null,
-          notificar_por:'',notificar_por_propuesto:'',notif_inicio:'',notif_vence:'',notificacion_reportada:null
-        });
-      }
       if(!Array.isArray(e._pqrs_historial))e._pqrs_historial=[];
       e._pqrs_historial.push({ts:Date.now(),
         tipo:'eliminar_entrega',
@@ -21937,6 +22015,22 @@ async function eliminarEntregaActividad(expId,taskId,opts){
         por:responsableActivo||''
       });
       try{persistExpedienteGranular(e);}catch(err){console.warn('eliminarEntrega pqrs:',err);}
+    }else if(eraWfActiva&&otrasTrasElim&&typeof setPqrsWorkflow==='function'){
+      const otra=(e.tasks||[]).find(function(x){
+        if(!x||x.eliminada||String(x.id||'')===tidLim)return false;
+        const estO=typeof estadoTask==='function'?estadoTask(x):'';
+        return estO==='Por verificar'||estO==='Por corregir'
+          ||(typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(x));
+      });
+      if(otra){
+        const estOtra=typeof estadoTask==='function'?estadoTask(otra):'';
+        setPqrsWorkflow(e,{
+          task_id:String(otra.id||'').trim(),
+          fase:estOtra==='Por corregir'?PQRS_WF.RECHAZADA:PQRS_WF.PENDIENTE_REVISION,
+          impreso:null,listo_firma:null,firma_director:null,firma_fisica:null
+        });
+        try{persistExpedienteGranular(e);}catch(err){console.warn('eliminarEntrega pqrs otra:',err);}
+      }
     }
   }
   if(fileIds.length&&typeof driveDeleteInstitutional==='function'){
@@ -31125,11 +31219,8 @@ function renderActividadesRowHtml(t){
       Object.assign(t,realT,{exp:t.exp,depto:t.depto,nombre:t.nombre,tram:t.tram,sinExpediente:t.sinExpediente,esPqrs:t.esPqrs,prioritaria:t.prioritaria});
       if(typeof encolarReparoExpediente==='function')encolarReparoExpediente(expActPre,'_pqrsHealReentregaPersist',String(expActPre._exp||'')+'|'+String(realT.id||'')+'|reent');
     }
-    // Heal: ya aprobada (firma/notif/cerrada) pero la actividad quedó en «Por verificar»
-    if(realT&&!realT._pqrs_proyeccion_atendida
-      &&((typeof pqrsFasePostAprobacionProyeccion==='function'&&pqrsFasePostAprobacionProyeccion(expActPre))
-        ||(typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(expActPre)))
-      &&(estadoTask(realT)==='Por verificar'||!realT.fechaAtendida)){
+    // Heal: ya aprobada (firma/notif) pero ESTA actividad (task_id) quedó en «Por verificar»
+    if(realT&&typeof pqrsTaskPuedeHealPostAprobacion==='function'&&pqrsTaskPuedeHealPostAprobacion(expActPre,realT)){
       try{
         pqrsSincronizarParticipacionPostAprobacion(expActPre);
         if(!realT.ultimaRevisionDepto)
@@ -34056,20 +34147,14 @@ function renderActividades(opts){
   }
   let list=deptView?getTareasDeptActividades(listRespFilter):getTareasResponsableActivo();
   list=filterTasksPeriodo(list,'act');
-  // Heal anticipado: PQRSD ya aprobada (firma/notif/cerrada) no debe quedar en «Por revisar»
+  // Heal anticipado: solo la actividad dueña del workflow en firma/notif (no reentregas nuevas)
   (list||[]).forEach(function(row){
     if(!row)return;
     const eH=typeof getExpById==='function'?getExpById(row.exp||row.codigo):null;
-    if(!eH||typeof taskEsAtenderPqrs!=='function'||!taskEsAtenderPqrs(row,eH))return;
+    if(!eH)return;
     const live=typeof getTaskAny==='function'?getTaskAny(row.exp||row.codigo,row.id):null;
     if(!live)return;
-    // No re-aprobar si ya está por corregir (p. ej. devolución desde Por firma / Revisados)
-    if(typeof estadoTask==='function'&&estadoTask(live)==='Por corregir')return;
-    if(live.ultimaRevisionDepto&&live.ultimaRevisionDepto.tipo==='corregir')return;
-    const postOk=(typeof pqrsFasePostAprobacionProyeccion==='function'&&pqrsFasePostAprobacionProyeccion(eH))
-      ||(typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(eH));
-    if(!postOk)return;
-    if(live._pqrs_proyeccion_atendida&&estadoTask(live)==='Atendida')return;
+    if(typeof pqrsTaskPuedeHealPostAprobacion!=='function'||!pqrsTaskPuedeHealPostAprobacion(eH,live))return;
     try{
       pqrsSincronizarParticipacionPostAprobacion(eH);
       if(!live.ultimaRevisionDepto)
