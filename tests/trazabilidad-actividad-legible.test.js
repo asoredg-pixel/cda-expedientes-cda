@@ -37,10 +37,14 @@ function render(historial) {
   const c = createContext({
     escAttr: s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
     fmtF: f => { const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : '' },
+    pqrsHistTsNum: h => {
+      const n = Number(h && h.ts)
+      return isFinite(n) && n > 0 ? n : 0
+    },
     Set, Date, Number, isFinite, isNaN, parseInt, String
   })
   runInContext(constante(core, 'TASK_HIST_FASE_LBL') + '\n' + constante(core, 'TASK_HIST_DEVOLUCIONES') + '\n' +
-    extraer(core, ['taskHistHoraTxt', 'taskHistLineaTxt', 'taskHistMismoMomento', 'taskHistOcultarComoDuplicado', 'renderTaskHistorialHtml']), c)
+    extraer(core, ['taskHistHoraTxt', 'taskHistCuandoTxt', 'taskHistLineaTxt', 'taskHistMismoMomento', 'taskHistOcultarComoDuplicado', 'renderTaskHistorialHtml']), c)
   return c.renderTaskHistorialHtml({ historial }).split('<br>').map(l => l.replace(/<[^>]+>/g, ''))
 }
 
@@ -112,6 +116,18 @@ describe('Trazabilidad legible de la actividad', () => {
     // 1.ª entrega genérica no se repite si ya está el traslado a profesional (misma fecha)
     expect(lineas.filter(l => /Enviada/.test(l))).toHaveLength(1)
     expect(lineas.some(l => /Enviada a revisión de profesional/.test(l))).toBe(true)
+  })
+
+  it('anexo (version 2) en 1.ª entrega no se etiqueta como «corrección v2»', () => {
+    const lineas = render([
+      { tipo: 'autoasignacion_responsable', fecha: '2026-12-02', ts: 1, por: 'GINA USMA' },
+      { tipo: 'soporte', fecha: '2026-12-02', version: 1, por: 'GINA USMA', nota: 'Documento principal Drive' },
+      { tipo: 'soporte', fecha: '2026-12-02', version: 2, por: 'GINA USMA', nota: 'Anexo Drive' },
+      { tipo: 'reenvio_verificacion', fecha: '2026-12-02', ts: 2, version: 1, por: 'GINA USMA' }
+    ])
+    expect(lineas.filter(l => /corrección v2/i.test(l))).toHaveLength(0)
+    expect(lineas.filter(l => /Enviada para revisión/.test(l))).toHaveLength(1)
+    expect(lineas.some(l => /Creada por el responsable/.test(l))).toBe(true)
   })
 
   it('corrección técnico→profesional: no duplica «Nueva entrega (corrección v2)» con el traslado', () => {

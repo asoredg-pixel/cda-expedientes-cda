@@ -9244,8 +9244,9 @@ function taskReviewActividadVerRailHtml(ref,taskId,t,e){
     h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn'+(side==='eliminar'?' on':'')+'" data-side="eliminar" title="Eliminar entrega o actividad" onclick="taskReviewToggleSidePanel(\'eliminar\',\''+r+'\',\''+tid+'\')">🗑️</button>';
   else if(e&&typeof puedeEliminarPqrsEnVisor==='function'&&puedeEliminarPqrsEnVisor(e))
     h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn'+(side==='eliminar'?' on':'')+'" data-side="eliminar" title="Eliminar PQRSD" onclick="taskReviewToggleSidePanel(\'eliminar\',\''+r+'\',\''+tid+'\')">🗑️</button>';
-  // Por revisar: mismos ✅ / 📤 que el rail de «Revisar entrega», sin duplicar el de Por firmar.
-  if(!enPorFirmar&&typeof taskReviewDecisionRailHtml==='function'){
+  // Por revisar: mismos ✅ / 📤 que el rail de «Revisar entrega».
+  // Si badge «X Revisar» / Por verificar: mostrar ✅ aunque firmaWf diga por firmar.
+  if(typeof taskReviewDecisionRailHtml==='function'){
     const enPorRevisarRail=(typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(t))
       ||(e&&typeof pqrsEnRevisionNca==='function'&&pqrsEnRevisionNca(e))
       ||(typeof estadoTask==='function'&&estadoTask(t)==='Por verificar')
@@ -9762,14 +9763,16 @@ function liberarPorCorregirParaAprobacion(expId,taskId){
 window.liberarPorCorregirParaAprobacion=liberarPorCorregirParaAprobacion;
 function taskReviewCanShowDecisionRail(t,expId){
   if(!t||esModoResponsable()||esJurisdiccional())return false;
+  if(typeof canDeptVerificarCierre==='function'&&!canDeptVerificarCierre(t))return false;
   // Por corregir: el encargado puede aprobar con el mismo flujo de Por revisar
-  if(typeof actividadCuentaComoPorCorregir==='function'&&actividadCuentaComoPorCorregir(t))
-    return typeof canDeptVerificarCierre==='function'&&canDeptVerificarCierre(t);
+  if(typeof actividadCuentaComoPorCorregir==='function'&&actividadCuentaComoPorCorregir(t))return true;
   const e=typeof getExpById==='function'?getExpById(expId):null;
   if(typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e))return true;
   if(e&&typeof pqrsEnRevisionNca==='function'&&pqrsEnRevisionNca(e))return true;
-  if(typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(t)
-    &&typeof canDeptVerificarCierre==='function'&&canDeptVerificarCierre(t))return true;
+  // Misma condición que el badge «✓ Entregada · X Revisar» / enPorRevisarRail:
+  // no exigir solo taskPendienteVerificacion (a veces es false y ocultaba ✅).
+  if(typeof estadoTask==='function'&&estadoTask(t)==='Por verificar')return true;
+  if(typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(t))return true;
   if(typeof taskCuentaComoRevisadaEncargado==='function'&&taskCuentaComoRevisadaEncargado(t,e))return true;
   return false;
 }
@@ -27731,10 +27734,14 @@ function renderTaskHistorialHtml(t){
     let txt='';
     if(TASK_HIST_DEVOLUCIONES.has(h.tipo))ultFase=null;
     if(h.tipo==='soporte'){
+      // Anexo de la misma entrega no es «corrección v2» (version = índice de archivo, no de reentrega)
+      if(/anexo/i.test(String(h.nota||'')))return;
       const v=String(h.version||'');
       if(!v)txt='📎 '+escAttr(h.nota||'Documento cargado')+(h.por?' · '+escAttr(h.por):'');
       else{
         if(versReenvio.has(v)||versVistas.has(v))return;
+        // Si ya hay reenvio_verificacion, él etiqueta la entrega; no inventar «corrección vN» por un soporte extra
+        if(versReenvio.size)return;
         versVistas.add(v);
         txt=((parseInt(v,10)||1)>1?'📤 Nueva entrega (corrección v'+v+')':'📤 Enviada para revisión')+(h.por?' · '+escAttr(h.por):'');
       }
