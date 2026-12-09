@@ -9756,6 +9756,9 @@ function marcarActividadTrasNotifReportada(t,por,fechaN){
   t.fechaReportada=f;
   t.fechaAtendida='';
   t._pqrs_notif_en_revision=true;
+  // La proyección a firma ya marcó atendida; al reportar notif vuelve a Por revisar.
+  t._pqrs_proyeccion_atendida=false;
+  t._firma_proyeccion_atendida=false;
   if(quien&&typeof ensureAsignado==='function'){
     const a=ensureAsignado(t,quien);
     if(a){
@@ -9767,6 +9770,14 @@ function marcarActividadTrasNotifReportada(t,por,fechaN){
     if(!Array.isArray(t.responsables))t.responsables=[];
     if(!t.responsables.some(function(n){return typeof agendaNorm==='function'?agendaNorm(n)===agendaNorm(quien):n===quien;}))
       t.responsables=t.responsables.concat([quien]);
+  }else if((t.asignados||[]).length){
+    // Sin «por»: sacar de «atendido» al menos un asignado para que sync no vuelva a Atendida
+    (t.asignados||[]).forEach(function(a){
+      if(!a||(a.estado!=='atendido'&&!a.fechaAtendida))return;
+      a.estado='por_verificar';
+      a.fechaReportada=a.fechaReportada||f;
+      a.fechaAtendida='';
+    });
   }
   if(typeof syncTaskAggregateState==='function')syncTaskAggregateState(t);
 }
@@ -9811,12 +9822,15 @@ function liberarPorCorregirParaAprobacion(expId,taskId){
 }
 window.liberarPorCorregirParaAprobacion=liberarPorCorregirParaAprobacion;
 function taskReviewCanShowDecisionRail(t,expId){
-  if(!t||esModoResponsable()||esJurisdiccional())return false;
+  if(!t||t.eliminada||esModoResponsable()||esJurisdiccional())return false;
+  const e=typeof getExpById==='function'?getExpById(expId):null;
+  // ✓ Notificada · X Revisar (REVISION_FINAL): el chulito no depende de
+  // canDeptVerificarCierre — tras firmar/notificar la tarea suele seguir «Atendida»
+  // por la proyección previa y eso ocultaba ✅ Aprobar y cerrar.
+  if(typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e))return true;
   if(typeof canDeptVerificarCierre==='function'&&!canDeptVerificarCierre(t))return false;
   // Por corregir: el encargado puede aprobar con el mismo flujo de Por revisar
   if(typeof actividadCuentaComoPorCorregir==='function'&&actividadCuentaComoPorCorregir(t))return true;
-  const e=typeof getExpById==='function'?getExpById(expId):null;
-  if(typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e))return true;
   if(e&&typeof pqrsEnRevisionNca==='function'&&pqrsEnRevisionNca(e))return true;
   // Misma condición que el badge «✓ Entregada · X Revisar» / enPorRevisarRail:
   // no exigir solo taskPendienteVerificacion (a veces es false y ocultaba ✅).
@@ -27070,7 +27084,18 @@ function openTaskCommentsModal(expId,taskId,opts){
   const cargarFirmadoVista=!!opts.cargarFirmadoVista;
   const openAtajoFirmado=!!opts.openAtajoFirmado;
   const pqrsRevEnc=!!(e&&typeof pqrsEnRevisionNca==='function'&&pqrsEnRevisionNca(e)&&!esModoResponsable()&&!esJurisdiccional());
-  const esRevFinalOpen=typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e);
+  let esRevFinalOpen=typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e);
+  // Expedientes ya en REVISION_FINAL con tarea aún «Atendida» (proyección): sanear en memoria
+  // para que el rail muestre ✅ Aprobar y cerrar (p.ej. PB260751 / notif presencial reportada).
+  if(esRevFinalOpen&&!esModoResponsable()&&!esJurisdiccional()&&typeof marcarActividadTrasNotifReportada==='function'){
+    const estRf=typeof estadoTask==='function'?estadoTask(t):String(t.estado||'');
+    if(estRf==='Atendida'||t._pqrs_proyeccion_atendida||t._firma_proyeccion_atendida){
+      const wfRf=e&&typeof getPqrsWorkflow==='function'?getPqrsWorkflow(e):(t.firmaWf||{});
+      const porRf=String((wfRf&&wfRf.notificacion_reportada&&wfRf.notificacion_reportada.por)||'').trim();
+      const fechaRf=String((wfRf&&wfRf.notificacion_reportada&&(wfRf.notificacion_reportada.fecha||wfRf.notificacion_reportada.en))||'').slice(0,10);
+      marcarActividadTrasNotifReportada(t,porRf,fechaRf);
+    }
+  }
   const canReviewSop=!esModoResponsable()&&!esJurisdiccional()&&(pendVer||forceRevisarEntrega||pqrsRevEnc||directorRevisarPorFirmar||esRevFinalOpen);
   const isReviewDelivery=(canReviewSop||isVerDocMode)&&!chatOnly&&!soloGestion;
   // Encargado 🔍 en PQRSD pendiente de revisión: mismo rail/panel WA que 🧐

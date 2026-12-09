@@ -47,6 +47,30 @@ describe('Rail Por revisar: botón Aprobar', () => {
     expect(c.taskReviewCanShowDecisionRail({ estado: 'En ejecución', id: 't2' }, 'SAN-1')).toBe(false)
   })
 
+  it('REVISION_FINAL (✓ Notificada · X Revisar): ✅ aunque canDeptVerificarCierre falle (tarea Atendida por proyección)', () => {
+    const c = createContext({
+      window: {},
+      String,
+      esModoResponsable: () => false,
+      esJurisdiccional: () => false,
+      canDeptVerificarCierre: () => false,
+      actividadCuentaComoPorCorregir: () => false,
+      getExpById: () => ({ _exp: 'PB260751', _tramite: 'pqrsd' }),
+      actividadEsRevisionFinalNotif: () => true,
+      pqrsEnRevisionNca: () => false,
+      estadoTask: () => 'Atendida',
+      taskPendienteVerificacion: () => false,
+      taskCuentaComoRevisadaEncargado: () => false
+    })
+    runInContext(extraer(core, ['taskReviewCanShowDecisionRail']), c)
+    expect(c.taskReviewCanShowDecisionRail({
+      id: 't-atender',
+      estado: 'Atendida',
+      fechaAtendida: '2026-11-26',
+      _pqrs_proyeccion_atendida: true
+    }, 'PB260751')).toBe(true)
+  })
+
   it('visor de actividad no exige !enPorFirmar para pintar el rail de decisión', () => {
     const ver = extraer(core, ['taskReviewActividadVerRailHtml'])
     expect(ver).toMatch(/if\s*\(\s*enPorRevisarRail\s*\)\s*h\s*\+=\s*taskReviewDecisionRailHtml/)
