@@ -21166,7 +21166,9 @@ window.resetTaskFirmaWfPorDevolucionCorregir=resetTaskFirmaWfPorDevolucionCorreg
 function taskParticipacionEsPorCorregir(t,nombre){
   if(!t||t.eliminada)return false;
   const e=typeof getExpById==='function'?getExpById(t.exp||t.codigo):null;
-  if(e&&typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e))return false;
+  if(e&&typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e)
+    &&!(typeof taskPqrsActividadPosCierre==='function'&&taskPqrsActividadPosCierre(t,e)))
+    return false;
   if(nombre&&typeof getAsignado==='function'){
     const a=getAsignado(t,nombre);
     if(a){
@@ -33486,7 +33488,12 @@ function actividadCuentaComoPorCorregir(t){
   if(typeof actividadCuentaComoPorRevisar==='function'&&actividadCuentaComoPorRevisar(t))return false;
   if(typeof taskPendienteVerificacion==='function'&&taskPendienteVerificacion(t))return false;
   const e=typeof getExpById==='function'?getExpById(t.exp||t.codigo):null;
-  if(e&&typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e))return false;
+  // PQRSD ya Atendida/cerrada: no contar la actividad canónica de atención.
+  // Sí contar actividades nuevas post-cierre (recurso, reiteración, «Atender PQRSD — …»)
+  // que el encargado devolvió a corregir (p.ej. XP260156).
+  if(e&&typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e)
+    &&!(typeof taskPqrsActividadPosCierre==='function'&&taskPqrsActividadPosCierre(t,e)))
+    return false;
   if(typeof esModoResponsable==='function'&&esModoResponsable()&&responsableActivo
     &&typeof taskUsuarioEsAsignado==='function'&&taskUsuarioEsAsignado(t,responsableActivo)){
     const a=typeof getAsignado==='function'?getAsignado(t,responsableActivo):null;
