@@ -1969,10 +1969,10 @@ function openTramiteDirectorAccionModal(expId,taskId,mode){
         }).join('')+'</div>';
     }
   }
-  let titulo='Por firmar — '+expLbl;
+  let titulo=typeof taskModalVistaDocTitulo==='function'?taskModalVistaDocTitulo(t,expId,e):(expLbl+(actNom?' · '+actNom:''));
   let html='';
   if(mode==='ver'){
-    titulo='👁 Ver documento — '+expLbl;
+    titulo=typeof taskModalVistaDocTitulo==='function'?taskModalVistaDocTitulo(t,expId,e):('👁 Ver documento — '+expLbl);
     html='<div style="font-size:13px;font-weight:600;margin-bottom:.35rem">Documento a firmar (trámite)</div>'+
       '<div style="font-size:11px;color:var(--tx2);margin-bottom:10px">Solo lectura: auto, resolución u otro documento de la actividad. No puede asignar responsable ni asociar.</div>'+
       preview+infoReadonly+docsExp+histHtml+

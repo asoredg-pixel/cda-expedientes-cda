@@ -8829,8 +8829,9 @@ function openDirectorVistaNotificacion(expId,taskId){
   const body=document.getElementById('task-modal-body');
   const modal=ov?ov.querySelector('.task-modal'):null;
   if(!ov||!body){notif('No se pudo abrir la vista','err');return;}
-  const refLbl=(t&&t.sinExpediente?(t.codigo||expId):((e&&e._exp)||expId));
-  if(tit)tit.textContent=(notificada?'Documento notificado':'Documento a notificar')+' · '+refLbl;
+  if(tit)tit.textContent=typeof taskModalVistaDocTitulo==='function'
+    ?taskModalVistaDocTitulo(t,expId,e)
+    :((t&&t.sinExpediente?(t.codigo||expId):((e&&e._exp)||expId)));
   if(modal){
     modal.classList.remove('task-modal-wide','task-modal-review','task-modal-resp-ver','task-modal-review-wa-side','task-modal-archivos','task-modal-chat');
     modal.classList.add('enviar-modal-only');
@@ -26967,6 +26968,25 @@ function openTaskCommentsChatOnly(expId,taskId){
   }
   openTaskCommentsModal(expId,taskId,{chatOnly:true});
 }
+/**
+ * Título del modal al ver el documento de una actividad:
+ * «EXPEDIENTE · Actividad» (guía con la ventana abierta).
+ */
+function taskModalVistaDocTitulo(t,expId,e){
+  e=e||(t&&!t.sinExpediente&&typeof getExpById==='function'?getExpById(expId||t.exp||t.codigo):null);
+  const ref=String(
+    (t&&t.sinExpediente?(t.codigo||expId):((e&&e._exp)||(t&&(t.exp||t.codigo))||expId))||''
+  ).trim();
+  let act=String((t&&(t.actividad||t.desc))||'').trim();
+  if(!act)act='Actividad';
+  if(!ref)return act;
+  // Evitar «REF · REF» o actividad que ya incluye el expediente al inicio
+  if(act===ref)return ref;
+  const pref=ref+' · ';
+  if(act.indexOf(pref)===0||act.indexOf(ref+' - ')===0||act.indexOf(ref+' — ')===0)return act;
+  return ref+' · '+act;
+}
+window.taskModalVistaDocTitulo=taskModalVistaDocTitulo;
 function openTaskCommentsModal(expId,taskId,opts){
   opts=typeof opts==='object'&&opts?opts:{};
   if(!opts.keepStack)window._taskModalStack=[];
@@ -26997,8 +27017,8 @@ function openTaskCommentsModal(expId,taskId,opts){
     window._taskModalCtx={expId,taskId,actLibre:!!t.sinExpediente,soloCoEj:true};
     return;
   }
-  if(chatOnly&&tit)tit.textContent=(chatUnificado?'Chat · ':'Chat · ')+(t.codigo||expId);
-  else if(tit)tit.textContent=(t.actividad||t.desc||'Actividad')+' · '+(t.codigo||expId);
+  if(chatOnly&&tit)tit.textContent='Chat · '+taskModalVistaDocTitulo(t,expId,e);
+  else if(tit)tit.textContent=taskModalVistaDocTitulo(t,expId,e);
   const est=estadoTask(t),st=taskEstadoStyle(est);
   const hasSop=(t.soportes||[]).length>0;
   const pendVer=taskPendienteVerificacion(t);
@@ -27187,20 +27207,8 @@ function openTaskCommentsModal(expId,taskId,opts){
     const reviewWorkspaceInner=isPqrsOrigenView
       ?wrapTaskReviewMainWithSidePanel(reviewMainInner)
       :('<div class="task-review-main">'+reviewMainInner+'</div>');
-    let titReview='Revisión';
-    if(isConsultaVista)titReview='Documentos de la actividad';
-    else if(isOficinaDocRespondida)titReview='Documento / comunicado';
-    else if(directorRevisarPorFirmar)titReview=directorFirmadosVista?'Ver documento':'Revisión Director · por firmar';
-    else if(isPqrsOrigenView)titReview='PQRSD · correo y solicitud';
-    else if(isRespVerPorNotificar)titReview='Documento a notificar';
-    else if(isDeptReviewWa&&!isRespVerCorr&&!isRespVerEntregaPendiente)titReview='Revisión';
-    else if(isVerDocMode){
-      if(isRespVerCorr)titReview='Documento devuelto · observaciones';
-      else if(isRespVerEntregaPendiente)titReview='Entrega enviada';
-      else if(t.informeContrato)titReview='Informe de contrato';
-      else titReview=t.sinExpediente?'Actividad asignada':'Documento y observaciones';
-    }
-    if(tit)tit.textContent=titReview+' · '+(t.codigo||expId);
+    // Expediente · actividad (misma guía en Por revisar, Por corregir, Consulta, etc.)
+    if(tit)tit.textContent=taskModalVistaDocTitulo(t,expId,e);
     body.innerHTML=statusRow+
       '<div class="task-review-layout'+(isRespVerCorr||isRespVerEntregaPendiente||isRespVerPorNotificar||isDeptReviewWa||isPqrsOrigenView||isDeptVerDoc||isConsultaVista?' task-review-layout-resp':'')+'">'+
         '<div class="task-review-workspace">'+reviewWorkspaceInner+'</div>'+
@@ -37579,10 +37587,16 @@ function openPqrsDirectorAccionModal(expId,mode){
   const ctx=_pqrsDirectorDocsFirmaCtx(e);
   const wf=ctx.wf;
   const usaDrive=typeof DRIVE_INST_DEPTOS!=='undefined'&&DRIVE_INST_DEPTOS.has('guaviare');
-  let titulo='Por firmar — '+expId;
+  const tDirVer=(typeof getPqrsAtencionTask==='function'?getPqrsAtencionTask(e):null)
+    ||((e.tasks||[]).find(function(x){return x&&!x.eliminada&&typeof taskEsAtenderPqrs==='function'&&taskEsAtenderPqrs(x,e);})||null);
+  let titulo=typeof taskModalVistaDocTitulo==='function'&&tDirVer
+    ?taskModalVistaDocTitulo(tDirVer,expId,e)
+    :('Por firmar — '+expId);
   let html='';
   if(mode==='ver'){
-    titulo='👁 Ver documento — '+expId;
+    titulo=typeof taskModalVistaDocTitulo==='function'&&tDirVer
+      ?taskModalVistaDocTitulo(tDirVer,expId,e)
+      :('👁 Ver documento — '+expId);
     html='<div style="font-size:13px;font-weight:600;margin-bottom:.35rem">Documento a firmar</div>'+
       '<div style="font-size:11px;color:var(--tx2);margin-bottom:10px">Oficio: <strong>'+escAttr(wf.oficio||'—')+'</strong> · '+(e._tipo_solicitud||'PQRSD')+'</div>'+
       _pqrsDirectorVerSoloLecturaHtml(e,ctx)+
