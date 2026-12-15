@@ -8506,6 +8506,15 @@ function taskActividadToolbarReviewRailHtml(ref,taskId,t,opts){
   }else if(typeof taskReviewDecisionRailHtml==='function'){
     h+=taskReviewDecisionRailHtml(ref,taskId,t);
   }
+  // Por firma / Revisados: devolver a corregir (PQRSD, trámite, sin expediente)
+  if(!esModoResponsable()&&!esJurisdiccional()){
+    const puedeDev=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
+    if(puedeDev){
+      const eidD=jsStr(ref),tidD=jsStr(taskId);
+      h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn" title="Devolver para corregir (pasa a Por corregir del responsable)" onclick="devolverTaskUnificado(\''+eidD+'\',\''+tidD+'\')">↩</button>';
+    }
+  }
   return h;
 }
 /** Rail Director DS DEGUV al revisar desde «Por firmar»: chat/biblioteca + ⬇️ descargar + 📤 cargar (sin editar/asociar/trasladar/eliminar/aprobar/firma).
@@ -9297,6 +9306,13 @@ function taskReviewActividadVerRailHtml(ref,taskId,t,e){
       ||(typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e))
       ||(typeof actividadCuentaComoPorCorregir==='function'&&actividadCuentaComoPorCorregir(t));
     if(enPorRevisarRail)h+=taskReviewDecisionRailHtml(refExp,taskId,t);
+  }
+  // Ver revisión y gestionar (Por firma): ↩ igual que el rail de Por firmar
+  if(esEnc&&!enPorFirmar){
+    const puedeDevFirmaVer=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
+    if(puedeDevFirmaVer)
+      h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn" title="Devolver para corregir (pasa a Por corregir del responsable)" onclick="devolverTaskUnificado(\''+eid+'\',\''+tidJs+'\')">↩</button>';
   }
   return h+'</nav>';
 }
@@ -23283,7 +23299,13 @@ function devolverTaskUnificado(expId,taskId){
     }
     devolverTaskAlResponsable(expId,taskId,nota);
   };
-  if(t&&estadoTask(t)==='Atendida'){
+  // Al pasar a imprimir/firmar la tarea queda «Atendida» por proyección (_pqrs/_firma_proyeccion).
+  // Eso no debe bloquear ↩ Devolver desde Por firma (PQRSD, trámite o sin expediente):
+  // mismo flujo que devolver desde Por revisar → Por corregir + renombre Drive.
+  const puedeDevFirma=!!t
+    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
+  if(t&&estadoTask(t)==='Atendida'&&!puedeDevFirma){
     if(!encargadoPuedeDevolverAtendida(t,expId)){notif('Esta actividad atendida no se puede devolver','err');return;}
     if(typeof confirmEliminar==='function'){
       confirmEliminar({
