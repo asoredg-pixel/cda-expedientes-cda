@@ -8508,7 +8508,7 @@ function taskActividadToolbarReviewRailHtml(ref,taskId,t,opts){
   }
   // Por firma / Revisados: devolver a corregir (PQRSD, trámite, sin expediente)
   if(!esModoResponsable()&&!esJurisdiccional()){
-    const puedeDev=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+    const puedeDev=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,ref))
       ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
     if(puedeDev){
       const eidD=jsStr(ref),tidD=jsStr(taskId);
@@ -9309,7 +9309,7 @@ function taskReviewActividadVerRailHtml(ref,taskId,t,e){
   }
   // Ver revisión y gestionar (Por firma): ↩ igual que el rail de Por firmar
   if(esEnc&&!enPorFirmar){
-    const puedeDevFirmaVer=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+    const puedeDevFirmaVer=((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,refExp))
       ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
     if(puedeDevFirmaVer)
       h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn" title="Devolver para corregir (pasa a Por corregir del responsable)" onclick="devolverTaskUnificado(\''+eid+'\',\''+tidJs+'\')">↩</button>';
@@ -9342,7 +9342,7 @@ function taskReviewPorFirmarRailHtml(ref,taskId,t,e){
     h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn task-review-rail-decision'+(String(window._taskReviewDecisionMode||'')==='atajoFirmado'&&side==='decision'?' on':'')+'" data-side="decision" data-decision-mode="atajoFirmado" title="Cargar documento firmado" onclick="taskReviewOpenDecisionPanel(\'atajoFirmado\',\''+eid+'\',\''+tidJs+'\')">📤</button>';
   // Encargado NCA: devolver a corregir (mismo flujo que desde Por revisar → Por corregir)
   const puedeDevFirma=!esModoResponsable()&&!esJurisdiccional()
-    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,refExp))
       ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
   if(puedeDevFirma)
     h+='<button type="button" class="btn bsm bic act-ico task-review-rail-btn" title="Devolver para corregir (pasa a Por corregir del responsable)" onclick="devolverTaskUnificado(\''+eid+'\',\''+tidJs+'\')">↩</button>';
@@ -9662,7 +9662,7 @@ function renderTaskReviewChatSideHtml(expId,taskId,t){
   const ctx=window._taskModalCtx||{};
   const deptWa=!!ctx.isDeptReviewWa||!!ctx.directorRevisarPorFirmar;
   const canDevolverFirma=!esModoResponsable()&&!esJurisdiccional()
-    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,expId))
       ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
   const eChatDev=t&&!t.sinExpediente&&typeof getExpById==='function'?getExpById(expId):null;
   const canDevolverPorNotif=!esModoResponsable()&&!esJurisdiccional()
@@ -17419,7 +17419,7 @@ function canDeptMarcarEnSoporte(t,selSop){
   const puedeMarcar=!!taskPendienteVerificacion(t)
     ||!!ctx.directorRevisarPorFirmar
     ||!!ctx.isDeptReviewWa
-    ||(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
+    ||(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,ctx.expId))
     ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t));
   if(!puedeMarcar)return false;
   const sel=selSop||getSoporteActivo(t);
@@ -21410,7 +21410,7 @@ function devolverTaskAlResponsable(expId,taskId,nota){
     return encargadoDevolverRevParATecnico(expId,taskId,nota||'Devuelta al responsable');
   }
   // Ya en Por firma / Revisados: cancelar firma y pasar a Por corregir (igual que desde Por revisar)
-  if(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t0)
+  if(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t0,expId)
     &&typeof encargadoDevolverDesdeFirmaACorregir==='function'){
     return encargadoDevolverDesdeFirmaACorregir(expId,taskId,nota||'Devuelta al responsable');
   }
@@ -23105,20 +23105,39 @@ function aplicarPlazoRevisionTask(expId,taskId){
   }
   return ok;
 }
-/** Encargado puede devolver a corregir desde Revisados / Por firma (trámite o PQRSD, antes de notificar). */
-function encargadoPuedeDevolverDesdeFirma(t){
+/** Encargado puede devolver a corregir desde Revisados / Por firma (trámite o PQRSD, antes de cerrar). */
+function encargadoPuedeDevolverDesdeFirma(t,expId){
   if(!t||t.eliminada)return false;
   if(typeof esModoResponsable==='function'&&esModoResponsable())return false;
   if(typeof esJurisdiccional==='function'&&esJurisdiccional())return false;
   if(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t))return true;
-  const e=(!t.sinExpediente&&typeof getExpById==='function')?getExpById(t.exp||t.codigo):null;
-  if(!e||typeof taskEsAtenderPqrs!=='function'||!taskEsAtenderPqrs(t,e))return false;
+  const act=String(t.actividad||t.desc||'');
+  const nombrePqrs=act.startsWith('Atender PQRSD')||/^Oficio de respuesta\b/i.test(act);
+  // Proyección / Oficio Atendida: no exigir e vía t.exp (en e.tasks suele faltar)
+  if(t._pqrs_proyeccion_atendida&&nombrePqrs)return true;
+  const eid=String(expId||t.exp||t.codigo||(window._taskModalCtx&&window._taskModalCtx.expId)||'').trim();
+  const e=(!t.sinExpediente&&eid&&typeof getExpById==='function')?getExpById(eid):null;
+  if(!e){
+    // Modal Por firma con Oficio Atendida: abrir vía; ejecutar usa expId del modal
+    if(nombrePqrs&&(t._pqrs_proyeccion_atendida||t.fechaAtendida||t.estado==='Atendida'||t.estado==='Completada'))return true;
+    return false;
+  }
+  if(typeof taskEsAtenderPqrs!=='function'||!taskEsAtenderPqrs(t,e))return false;
   if(typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(e))return false;
-  if(typeof pqrsEnFaseNotificacion==='function'&&pqrsEnFaseNotificacion(e))return false;
+  // Revisión final de notificación: otra vía (devolverNotificacionRevisionFinal)
   if(typeof actividadEsRevisionFinalNotif==='function'&&actividadEsRevisionFinalNotif(t,e))return false;
   if(typeof pqrsWorkflowFase==='function'&&pqrsWorkflowFase(e)===PQRS_WF.REVISION_FINAL)return false;
-  return (typeof pqrsEnParaFirma==='function'&&pqrsEnParaFirma(e))
-    ||(typeof pqrsEnPorFirmar==='function'&&pqrsEnPorFirmar(e));
+  // Por imprimir / Por firmar (incluye tras cargar Firma. v1)
+  if((typeof pqrsEnParaFirma==='function'&&pqrsEnParaFirma(e))
+    ||(typeof pqrsEnPorFirmar==='function'&&pqrsEnPorFirmar(e)))return true;
+  // Por notificar (aún no cerrada): mismo devolver → Por corregir
+  if(typeof pqrsEnFaseNotificacion==='function'&&pqrsEnFaseNotificacion(e))return true;
+  // Defensa: Atendida por proyección aunque la fase venga desfasada (MY260563)
+  if(t._pqrs_proyeccion_atendida)return true;
+  if(typeof pqrsEnFlujoFirmaNotif==='function'&&pqrsEnFlujoFirmaNotif(e))return true;
+  // Oficio PQRSD ya Atendida (fechaAtendida) sin flag de proyección en cliente
+  if(nombrePqrs&&(t.fechaAtendida||t.estado==='Atendida'||t.estado==='Completada'))return true;
+  return false;
 }
 /**
  * Devolver desde Por firma / Revisados → Por corregir.
@@ -23131,7 +23150,7 @@ function encargadoDevolverDesdeFirmaACorregir(expId,taskId,nota,opts){
   const por=typeof taskComentarioAutor==='function'?taskComentarioAutor():(typeof responsableActivo!=='undefined'?responsableActivo:'Encargado');
   const t=typeof getTaskAny==='function'?getTaskAny(expId,taskId):null;
   if(!t){if(typeof notif==='function')notif('No se encontró la actividad','err');return false;}
-  if(!desdeNotif&&!encargadoPuedeDevolverDesdeFirma(t)){
+  if(!desdeNotif&&!encargadoPuedeDevolverDesdeFirma(t,expId)){
     if(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)
       &&typeof tramiteDevolverDesdeFirmaACorregir==='function')
       return tramiteDevolverDesdeFirmaACorregir(expId,taskId,nota);
@@ -23286,10 +23305,11 @@ function devolverTaskUnificado(expId,taskId){
       ncaRechazarRespuesta(expId,nota);
       return;
     }
-    // Ya aprobada en Por imprimir / Por firmar / Revisados: cancelar firma y pasar a corregir
-    if(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t)
+    // Ya aprobada en Por imprimir / Por firmar / Revisados / Por notificar: → Por corregir
+    if(typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,expId)
       &&typeof encargadoDevolverDesdeFirmaACorregir==='function'){
-      encargadoDevolverDesdeFirmaACorregir(expId,taskId,nota);
+      const desdeNotif=!!(eDev&&typeof pqrsEnFaseNotificacion==='function'&&pqrsEnFaseNotificacion(eDev));
+      encargadoDevolverDesdeFirmaACorregir(expId,taskId,nota,{desdePorNotificar:desdeNotif});
       return;
     }
     if(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)
@@ -23297,15 +23317,37 @@ function devolverTaskUnificado(expId,taskId){
       tramiteDevolverDesdeFirmaACorregir(expId,taskId,nota);
       return;
     }
+    // Defensa PQRSD: Oficio Atendida (proyección o fase firma) aunque el helper falle
+    const actDef=String((t&&(t.actividad||t.desc))||'');
+    const nombrePqrsDef=actDef.startsWith('Atender PQRSD')||/^Oficio de respuesta\b/i.test(actDef);
+    if(eDev&&t&&nombrePqrsDef
+      &&typeof pqrsEstaCerrada==='function'&&!pqrsEstaCerrada(eDev)
+      &&typeof encargadoDevolverDesdeFirmaACorregir==='function'
+      &&(t._pqrs_proyeccion_atendida
+        ||(typeof taskEsAtenderPqrs==='function'&&taskEsAtenderPqrs(t,eDev))
+        ||(typeof pqrsEnFlujoFirmaNotif==='function'&&pqrsEnFlujoFirmaNotif(eDev)))){
+      const desdeNotif=typeof pqrsEnFaseNotificacion==='function'&&pqrsEnFaseNotificacion(eDev);
+      encargadoDevolverDesdeFirmaACorregir(expId,taskId,nota,{desdePorNotificar:!!desdeNotif});
+      return;
+    }
     devolverTaskAlResponsable(expId,taskId,nota);
   };
   // Al pasar a imprimir/firmar la tarea queda «Atendida» por proyección (_pqrs/_firma_proyeccion).
   // Eso no debe bloquear ↩ Devolver desde Por firma (PQRSD, trámite o sin expediente):
   // mismo flujo que devolver desde Por revisar → Por corregir + renombre Drive.
+  // Importante: pasar expId — en e.tasks t.exp suele faltar y el helper fallaba (MY260563).
   const puedeDevFirma=!!t
-    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t))
-      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t)));
+    &&((typeof encargadoPuedeDevolverDesdeFirma==='function'&&encargadoPuedeDevolverDesdeFirma(t,expId))
+      ||(typeof tramitePuedeDevolverDesdeFirma==='function'&&tramitePuedeDevolverDesdeFirma(t))
+      ||!!(t._pqrs_proyeccion_atendida||t._firma_proyeccion_atendida));
   if(t&&estadoTask(t)==='Atendida'&&!puedeDevFirma){
+    // PQRSD: encargadoPuedeDevolverAtendida siempre niega; no dejar mensaje muerto
+    const eGate=(!t.sinExpediente&&typeof getExpById==='function')?getExpById(expId):null;
+    const actGate=String(t.actividad||t.desc||'');
+    const esPqrsGate=(eGate&&typeof taskEsAtenderPqrs==='function'&&taskEsAtenderPqrs(t,eGate)
+        &&typeof pqrsEstaCerrada==='function'&&!pqrsEstaCerrada(eGate))
+      ||((actGate.startsWith('Atender PQRSD')||/^Oficio de respuesta\b/i.test(actGate))&&!(eGate&&typeof pqrsEstaCerrada==='function'&&pqrsEstaCerrada(eGate)));
+    if(esPqrsGate){ejecutar();return;}
     if(!encargadoPuedeDevolverAtendida(t,expId)){notif('Esta actividad atendida no se puede devolver','err');return;}
     if(typeof confirmEliminar==='function'){
       confirmEliminar({

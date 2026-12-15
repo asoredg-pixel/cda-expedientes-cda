@@ -23,13 +23,28 @@ describe('Devolver desde Por firma con tarea Atendida (proyección PQRSD)', () =
     expect(src).not.toMatch(/if\s*\(\s*t&&estadoTask\(t\)==='Atendida'\)\s*\{\s*if\s*\(\s*!encargadoPuedeDevolverAtendida/)
   })
 
-  it('encargadoPuedeDevolverDesdeFirma acepta PARA_FIRMA / POR_FIRMAR aunque no mire Atendida', () => {
+  it('encargadoPuedeDevolverDesdeFirma acepta firma/notif/proyección y usa expId del modal', () => {
     const fn = core.match(/function encargadoPuedeDevolverDesdeFirma\([\s\S]*?\n\}/)
     expect(fn).toBeTruthy()
     const src = fn[0]
+    expect(src).toMatch(/function encargadoPuedeDevolverDesdeFirma\(t,\s*expId\)/)
     expect(src).toMatch(/pqrsEnParaFirma/)
     expect(src).toMatch(/pqrsEnPorFirmar/)
-    expect(src).not.toMatch(/estadoTask/)
+    expect(src).toMatch(/_pqrs_proyeccion_atendida/)
+    expect(src).toMatch(/pqrsEnFaseNotificacion/)
+    expect(src).toMatch(/Oficio de respuesta/)
+    expect(src).toMatch(/_taskModalCtx/)
+    expect(src).not.toMatch(/estadoTask\(/)
+    // Ya no bloquea solo por estar en Por notificar
+    expect(src).not.toMatch(/if\s*\([^)]*pqrsEnFaseNotificacion[^)]*\)\s*return false/)
+  })
+
+  it('bypass Atendida también con flag de proyección y PQRSD por nombre', () => {
+    const src = core.match(/function devolverTaskUnificado\([\s\S]*?\nfunction devolverNotificacionRevisionFinal/)
+    expect(src).toBeTruthy()
+    expect(src[0]).toMatch(/_pqrs_proyeccion_atendida\s*\|\|\s*t\._firma_proyeccion_atendida/)
+    expect(src[0]).toMatch(/esPqrsGate/)
+    expect(src[0]).toMatch(/encargadoPuedeDevolverDesdeFirma\(t,\s*expId\)/)
   })
 
   it('rail de revisión incluye ↩ cuando puede devolver desde firma', () => {
