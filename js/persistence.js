@@ -1348,12 +1348,19 @@ function upsertActividadesLibresFromRemote(remote){
       byId.set(id,remT);
       return;
     }
-    // Remoto gana salvo sync local pendiente (marcadores / entrega reciente)
-    if(t._pending_fs_sync&&!remT.eliminada&&scoreActividadLibreMerge(t)>=scoreActividadLibreMerge(remT)){
-      byId.set(id,t);
-      return;
+    // Siempre pickMejor: fase de firma remota más avanzada gana aunque haya
+    // _pending_fs_sync local (evita PC con localStorage viejo en Por firmar ≠ Firestore).
+    const best=pickMejorActLibre(remT,t);
+    // Local más avanzado en firma que Firestore → re-subir (PC de ayer con 13 vs FS con 12)
+    if(best===t&&typeof faseFlujoFirmaRank==='function'){
+      const rL=faseFlujoFirmaRank(String((t.firmaWf&&t.firmaWf.fase)||'').trim());
+      const rR=faseFlujoFirmaRank(String((remT.firmaWf&&remT.firmaWf.fase)||'').trim());
+      if(rL>rR){
+        t._pending_fs_sync=true;
+        t._pending_fs_at=Date.now();
+      }
     }
-    byId.set(id,pickMejorActLibre(remT,t));
+    byId.set(id,best);
   });
   return Array.from(byId.values()).map(function(t){
     if(typeof normalizeActLibre==='function'){
@@ -2611,6 +2618,7 @@ function diferirActLibresSnap(clave,lista,esDepto){
       :mergeActividadesLibresFromRemote(rem);
     try{_saveLSLocal();}catch(e){}
     scheduleRefreshViewsAfterRemoteDataChange();
+    if(typeof scheduleSyncPendingActLibres==='function')scheduleSyncPendingActLibres();
   },2500);
 }
 function onRemoteCfgSnapshot(deptoId,snap){
@@ -2637,6 +2645,7 @@ function onRemoteCfgSnapshot(deptoId,snap){
   if(!changed)return;
   try{_saveLSLocal();}catch(e){}
   scheduleRefreshViewsAfterRemoteDataChange();
+  if(typeof scheduleSyncPendingActLibres==='function')scheduleSyncPendingActLibres();
 }
 function initRealtimeCfgSyncAll(){
   const db=window._db;
@@ -2717,6 +2726,16 @@ async function syncPendingActividadesLibresToFirestore(){
   return !!ok;
 }
 window.syncPendingActividadesLibresToFirestore=syncPendingActividadesLibresToFirestore;
+/** Tras merge: si quedó firma local más avanzada que FS, re-subir sin saturar. */
+function scheduleSyncPendingActLibres(){
+  if(!(actividadesLibres||[]).some(function(t){return t&&!t.eliminada&&t._pending_fs_sync;}))return;
+  if(window._actLibreSyncPendTimer)clearTimeout(window._actLibreSyncPendTimer);
+  window._actLibreSyncPendTimer=setTimeout(function(){
+    window._actLibreSyncPendTimer=null;
+    syncPendingActividadesLibresToFirestore().catch(function(e){console.warn('syncActLibres:',e);});
+  },900);
+}
+window.scheduleSyncPendingActLibres=scheduleSyncPendingActLibres;
 
 const GLOBAL_AVISO_KB=800;
 /** sistema/global admite 1 MB (también en Blaze): avisar con tiempo a quien puede gestionarlo. */
@@ -3617,6 +3636,9 @@ function initRealtimeSync(force){
         // Atendidas 30 días: marca dedicada + puente updatedAt (no depender solo del backfill)
         escucharConsultaDepto(db,depto,unsubs,{tipo:'atendidas',nombre:nombre});
         escucharConsultaDepto(db,depto,unsubs,{tipo:'updated',desde:corteCalendarioIso(30)});
+        // Por firma / flujo abierto: misma marca que NCA (no limitar a updatedAt 30d).
+        // VITAL imprime/firma y debe ver lo que el encargado acaba de pasar a Por firmar.
+        escucharConsultaDepto(db,depto,unsubs,{tipo:'bool',campo:'seguimiento'});
       }
     });
     _fsUnsub=unsubs;

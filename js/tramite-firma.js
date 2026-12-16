@@ -760,13 +760,37 @@ async function tramiteEnviarAFirmaDesdeRevision(expId,taskId,opts){
   if(ok){
     if(typeof clearAltaResponsableAlAprobarDocumento==='function'&&!t.sinExpediente)
       clearAltaResponsableAlAprobarDocumento(refId,{force:true});
-    // Confirmar en Firestore antes de repintar (evita eco «Por verificar» a ~2 min)
+    // Confirmar en Firestore antes de repintar: otra PC debe ver lo mismo (no solo localStorage).
+    let persistOk=true;
     try{
       const ePers=(!t.sinExpediente&&typeof getExpById==='function')?getExpById(refId):null;
       if(ePers&&typeof persistExpedienteGranularAsync==='function')await persistExpedienteGranularAsync(ePers);
       else if(ePers&&typeof persistExpedienteGranular==='function')await persistExpedienteGranular(ePers);
-      else if(t.sinExpediente&&typeof saveGlobalFirestore==='function')await saveGlobalFirestore();
-    }catch(errP){console.warn('tramiteEnviarAFirma persist:',errP);}
+      else if(t.sinExpediente){
+        // ACT-GV / libres: no basta saveGlobalFirestore (puede guardar índice sin la lista).
+        const persistLib=typeof persistActividadesLibresFirestore==='function'
+          ?persistActividadesLibresFirestore
+          :null;
+        if(persistLib){
+          persistOk=!!(await persistLib());
+        }else if(typeof saveGlobalFirestore==='function'){
+          await saveGlobalFirestore();
+          persistOk=window._lastGlobalLibresWritten!==false;
+        }
+        if(!persistOk){
+          if(typeof sstCargaHide==='function')sstCargaHide();
+          notif('No se pudo guardar en Firebase la actividad en Por firmar. Reintente; no cierre hasta ver confirmación.','err');
+          return;
+        }
+      }
+    }catch(errP){
+      console.warn('tramiteEnviarAFirma persist:',errP);
+      if(t.sinExpediente){
+        if(typeof sstCargaHide==='function')sstCargaHide();
+        notif('Error al guardar en Firebase: '+String(errP&&errP.message||errP).slice(0,100),'err');
+        return;
+      }
+    }
     if(typeof sstCargaDone==='function'){
       sstCargaDone({title:'Listo',message:okMsg,autoCloseMs:2000,holdMs:260});
     }else notif(okMsg,'ok');
