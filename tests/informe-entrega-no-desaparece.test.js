@@ -128,4 +128,24 @@ describe('Entrega de informe que no quedó en Firestore', () => {
     expect(folder.indexOf('e._contrato_informe')).toBeGreaterThan(0)
     expect(folder.indexOf('if (e._drive_folder_id)')).toBeGreaterThan(folder.indexOf('e._contrato_informe'))
   })
+
+  it('entrega con PDF sin flag pendiente reciente no desaparece del snapshot vacío (2 h)', () => {
+    const local = informeEntregado(30 * 60 * 1000)
+    delete local._pending_fs_sync
+    delete local._pending_fs_at
+    const c = ctx()
+    c.actividadesLibres = [local]
+    runInContext(extraer(per, nombres), c)
+    const out = c.upsertActividadesLibresFromRemote([])
+    expect(out.map(t => t.id)).toEqual(['inf1'])
+    expect(out[0]._pending_fs_sync).toBe(true)
+    expect(out[0].estado).toBe('Por verificar')
+  })
+
+  it('persistActividadesLibresFirestore solo limpia pendientes si las libres se escribieron', () => {
+    const src = extraer(per, ['persistActividadesLibresFirestore'])
+    expect(src).toMatch(/_lastGlobalLibresWritten/)
+    expect(src).toMatch(/libresOk/)
+    expect(src).toMatch(/deptoOk\|\|\(globalOk&&globalLibres\)/)
+  })
 })

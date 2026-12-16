@@ -30,7 +30,9 @@ function extraer(src, nombres) {
 function ctx(locales, extra) {
   const c = createContext(Object.assign({ console, Date, Map, Set, actividadesLibres: locales }, extra || {}))
   runInContext('var _actLibresQuitadosIds=new Set();\n' + extraer(per, [
-    'actLibreEventTs', 'mergeActLibresConRemotoParaGuardar', 'actLibresMarcarEntregasLocalesMasRecientes'
+    'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneEntrega', 'actLibreTieneArchivoDrive',
+    'scoreActividadLibreMerge', 'pickMejorActLibre',
+    'mergeActLibresConRemotoParaGuardar', 'actLibresMarcarEntregasLocalesMasRecientes'
   ]), c)
   return c
 }

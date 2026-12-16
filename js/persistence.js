@@ -1273,17 +1273,26 @@ function actLibreTieneArchivoDrive(t){
   return (t.soportes||[]).some(function(s){return s&&(s.driveFileId||s.fileId);});
 }
 /**
- * Informe que este navegador aún no logró guardar (sync pendiente) y ya tiene archivo.
- * No se revive uno que el servidor ya no tiene si la entrega ya se había sincronizado
- * o si lo eliminaron: eso devolvía el informe a Por revisar sin soportes.
+ * Informe que este navegador aún no logró guardar y ya tiene archivo en Drive.
+ * Cubre: (A) sync pendiente reciente; (B) entrega reportada cuyo flag se limpió
+ * aunque Firestore no la recibió (índice global OK / libres omitidas) — ayer/hoy
+ * «Drive sí, Por revisar no».
+ * No revive borrados: sin PDF/carpeta, o fuera de la ventana, o en _actLibresQuitadosIds.
  */
 function actLibreEsEntregaHuerfana(t){
-  if(!t||t.eliminada||!t.id||!t._pending_fs_sync)return false;
+  if(!t||t.eliminada||!t.id)return false;
   const inf=t.informeContrato&&String(t.informeContrato.numero||'').trim();
   if(!inf)return false;
   if(!actLibreTieneArchivoDrive(t)&&!t._drive_folder_id)return false;
-  const pendienteDesde=Number(t._pending_fs_at)||0;
-  if(!pendienteDesde||(Date.now()-pendienteDesde)>15*60*1000)return false;
+  if(t._pending_fs_sync){
+    const pendienteDesde=Number(t._pending_fs_at)||0;
+    if(!pendienteDesde||(Date.now()-pendienteDesde)>15*60*1000)return false;
+    return true;
+  }
+  // Flag ya borrado: conservar solo si hay entrega reciente (historial / fecha)
+  if(!(t.fechaReportada||t.estado==='Por verificar'))return false;
+  const desde=Number(t._pending_fs_at)||(typeof actLibreEventTs==='function'?actLibreEventTs(t):0)||0;
+  if(!desde||(Date.now()-desde)>2*60*60*1000)return false;
   return true;
 }
 function actLibreKeepLocalOnly(t){
@@ -1292,7 +1301,14 @@ function actLibreKeepLocalOnly(t){
   // Alta de «+ crear actividad»: aunque el guardado ya haya limpiado el flag, el snapshot
   // diferido (lista anterior) no debe hacerla desaparecer.
   if(actLibreEsAltaReciente(t))return true;
-  if(actLibreEsEntregaHuerfana(t))return true;
+  if(actLibreEsEntregaHuerfana(t)){
+    // Reintentar subida: el flag pudo haberse limpiado sin escribir libres
+    if(!t._pending_fs_sync){
+      t._pending_fs_sync=true;
+      t._pending_fs_at=Number(t._pending_fs_at)||Date.now();
+    }
+    return true;
+  }
   if(!t._pending_fs_sync)return false;
   const at=Number(t._pending_fs_at)||0;
   // Solo conservar huérfanos locales con sync pendiente reciente (evita resucitar borrados remotos)
@@ -1725,6 +1741,7 @@ async function persistActividadesLibresFirestore(){
   }
   _localSaving=true;
   window._lastFsSaveError=null;
+  window._lastGlobalLibresWritten=false;
   let globalOk=false;
   let globalErr=null;
   try{
@@ -1734,6 +1751,7 @@ async function persistActividadesLibresFirestore(){
     console.warn('persistActividadesLibresFirestore global:',err);
     globalErr={code:err&&err.code||'unknown',msg:'Global: '+(err&&err.message||'Error')};
   }
+  const globalLibres=!!window._lastGlobalLibresWritten;
   const writable=new Set(
     typeof deptosExpedientesAccesibles==='function'?deptosExpedientesAccesibles():['guaviare']
   );
@@ -1755,8 +1773,10 @@ async function persistActividadesLibresFirestore(){
     if(await saveActividadesLibresDeptoFirestore(d))deptoOk=true;
     else if(!deptoErr&&window._lastFsSaveError)deptoErr=window._lastFsSaveError;
   }
-  const ok=deptoOk||globalOk;
-  if(ok){
+  // Solo limpiar _pending_fs_sync si las libres se escribieron de verdad.
+  // saveGlobalFirestore puede devolver true guardando solo el índice (sin actividadesLibres).
+  const libresOk=deptoOk||(globalOk&&globalLibres);
+  if(libresOk){
     window._lastFsSaveError=null;
     (actividadesLibres||[]).forEach(function(t){
       if(t&&t._pending_fs_sync){delete t._pending_fs_sync;delete t._pending_fs_at;}
@@ -1764,10 +1784,16 @@ async function persistActividadesLibresFirestore(){
     if(window._pendingActLibreEntrega)window._pendingActLibreEntrega=null;
     try{persistExpLocal();}catch(e){}
   }else{
-    window._lastFsSaveError=globalErr||deptoErr||{code:'permission-denied',msg:'No se pudo guardar en global ni en departamento'};
+    window._lastFsSaveError=globalErr||deptoErr||{
+      code:globalOk&&!globalLibres?'libres-omitidas':'permission-denied',
+      msg:globalOk&&!globalLibres
+        ?'El índice se guardó pero la lista de actividades libres no; reintentando…'
+        :'No se pudo guardar en global ni en departamento'
+    };
+    console.warn('persistActividadesLibresFirestore: libres no persistidas',window._lastFsSaveError);
   }
   setTimeout(function(){_localSaving=false;},1800);
-  return ok;
+  return libresOk;
 }
 window.saveActividadesLibresDeptoFirestore=saveActividadesLibresDeptoFirestore;
 window.persistActividadesLibresFirestore=persistActividadesLibresFirestore;
@@ -1812,6 +1838,10 @@ async function saveGlobalFirestore(){
         incluirLibres=false;
         console.warn('saveGlobalFirestore: no se leyeron actividades libres; el índice se guarda sin modificarlas');
       }else{
+        // Releer memoria tras el await: la entrega pudo llegar durante la lectura remota
+        libresGlobal=(actividadesLibres||[]).map(function(t){
+          return typeof sanitizeActLibreForFirestore==='function'?sanitizeActLibreForFirestore(t):t;
+        }).filter(Boolean);
         libresGlobal=mergeActLibresConRemotoParaGuardar(libresGlobal,remotoLibres);
       }
     }
@@ -1841,6 +1871,9 @@ async function saveGlobalFirestore(){
     if(typeof _fsStripUndefinedDeep==='function')payload=_fsStripUndefinedDeep(payload);
     quitarBandejaCompartidaDelPayload(payload);
     await moverCamposAPartes(payload);
+    // incluirLibres=true ⇒ lista escrita en global o en sistema/actividades_libres (parte).
+    // incluirLibres=false ⇒ solo índice; no tocar _pending_fs_sync.
+    let libresEscritas=incluirLibres;
     try{
       await window._fsSetDoc(refGlobal,payload,{merge:true});
     }catch(errWrite){
@@ -1849,10 +1882,11 @@ async function saveGlobalFirestore(){
       console.warn('saveGlobalFirestore: reintento del índice sin actividades libres',errWrite);
       delete payload.actividadesLibres;
       incluirLibres=false;
+      libresEscritas=false;
       await window._fsSetDoc(refGlobal,payload,{merge:true});
     }
-    // Ya sincronizado: limpiar flags pendientes locales solo si la lista sí se escribió
-    if(incluirLibres){
+    window._lastGlobalLibresWritten=!!libresEscritas;
+    if(libresEscritas){
       (actividadesLibres||[]).forEach(function(t){
         if(t&&t._pending_fs_sync){delete t._pending_fs_sync;delete t._pending_fs_at;}
       });
