@@ -44,7 +44,9 @@ function ctx(locales, remoto) {
   runInContext('const _actLibresQuitadosIds=new Set();\n' + extraer(per, [
     'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'scoreActividadLibreMerge', 'actLibreTieneArchivoDrive', 'pickMejorActLibre',
     'actLibreMarcarQuitada', 'mergeActLibresConRemotoParaGuardar', 'actLibresRemotoDoc',
-    'actividadesLibresForDepto', 'sanitizeActLibreForFirestore', 'saveActividadesLibresDeptoFirestore'
+    'actividadesLibresForDepto', 'sanitizeActLibreForFirestore',
+    'actLibreEsInformeAtendidoArchivable', 'actLibresTopeKb', 'actLibresTamanoKb', 'aligerarActLibreParaFirestore',
+    'saveActividadesLibresDeptoFirestore'
   ]), c)
   return { c, escritos }
 }

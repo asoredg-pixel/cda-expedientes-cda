@@ -1295,6 +1295,15 @@ function actLibreEsEntregaHuerfana(t){
   if(!desde||(Date.now()-desde)>2*60*60*1000)return false;
   return true;
 }
+/** Informe Atendida: vive en sistema/informes_archivo. Una lista parcial (depto / caliente) no debe borrarlo de memoria. */
+function actLibreConservarSiListaParcial(t){
+  if(!t||!t.id)return false;
+  if(typeof actLibreKeepLocalOnly==='function'&&actLibreKeepLocalOnly(t))return true;
+  if(typeof actLibreEsInformeAtendidoArchivable!=='function'||!actLibreEsInformeAtendidoArchivable(t))return false;
+  const arch=(typeof _actLibresRemotoPorDoc!=='undefined')?_actLibresRemotoPorDoc['parte:informes_archivo']:null;
+  if(!Array.isArray(arch))return true;
+  return arch.some(function(x){return x&&String(x.id)===String(t.id);});
+}
 function actLibreKeepLocalOnly(t){
   if(!t||!t.id||t.eliminada)return false;
   if(typeof _actLibresQuitadosIds!=='undefined'&&_actLibresQuitadosIds.has(String(t.id)))return false;
@@ -1329,7 +1338,17 @@ function clearActividadesLibresLocalCache(){
 }
 function upsertActividadesLibresFromRemote(remote){
   const rem=Array.isArray(remote)?remote:[];
-  if(!rem.length)return clearActividadesLibresLocalCache();
+  if(!rem.length){
+    const keepArch=(Array.isArray(actividadesLibres)?actividadesLibres:[]).filter(function(t){
+      return typeof actLibreConservarSiListaParcial==='function'&&actLibreConservarSiListaParcial(t);
+    });
+    if(!keepArch.length)return clearActividadesLibresLocalCache();
+    const base=clearActividadesLibresLocalCache();
+    const ids=new Set(base.map(function(t){return String(t&&t.id||'');}));
+    keepArch.forEach(function(t){if(t&&t.id&&!ids.has(String(t.id)))base.push(t);});
+    actividadesLibres=base;
+    return base.slice();
+  }
   const local=Array.isArray(actividadesLibres)?actividadesLibres:[];
   const byId=new Map();
   rem.forEach(function(t){
@@ -1341,7 +1360,7 @@ function upsertActividadesLibresFromRemote(remote){
     const id=String(t.id);
     const remT=byId.get(id);
     if(!remT){
-      if(actLibreKeepLocalOnly(t))byId.set(id,t);
+      if(actLibreKeepLocalOnly(t)||(typeof actLibreConservarSiListaParcial==='function'&&actLibreConservarSiListaParcial(t)))byId.set(id,t);
       return;
     }
     if(remT.eliminada&&!t.eliminada){
@@ -2823,8 +2842,19 @@ function suscribirCfgSync(deptoId){
 }
 function mergeActividadesLibresFromRemote(remote){
   const rem=Array.isArray(remote)?remote:[];
-  // Wipe / lista vacía en Firestore: limpiar caché local y no resucitar
-  if(!rem.length)return clearActividadesLibresLocalCache();
+  // Wipe / lista vacía en Firestore: limpiar caché local y no resucitar.
+  // Informes Atendida del archivo aparte se conservan (no están en la lista caliente).
+  if(!rem.length){
+    const keepArch=(Array.isArray(actividadesLibres)?actividadesLibres:[]).filter(function(t){
+      return typeof actLibreConservarSiListaParcial==='function'&&actLibreConservarSiListaParcial(t);
+    });
+    if(!keepArch.length)return clearActividadesLibresLocalCache();
+    const base=clearActividadesLibresLocalCache();
+    const ids=new Set(base.map(function(t){return String(t&&t.id||'');}));
+    keepArch.forEach(function(t){if(t&&t.id&&!ids.has(String(t.id)))base.push(t);});
+    actividadesLibres=base;
+    return base.slice();
+  }
   const local=Array.isArray(actividadesLibres)?actividadesLibres:[];
   const byId=new Map();
   const score=typeof scoreActividadLibreMerge==='function'?scoreActividadLibreMerge:function(t){
@@ -2849,7 +2879,7 @@ function mergeActividadesLibresFromRemote(remote){
     if(!t||!t.id)return;
     const id=String(t.id);
     if(!byId.has(id)){
-      if(actLibreKeepLocalOnly(t))byId.set(id,t);
+      if(actLibreKeepLocalOnly(t)||(typeof actLibreConservarSiListaParcial==='function'&&actLibreConservarSiListaParcial(t)))byId.set(id,t);
       return;
     }
     const remT=byId.get(id);

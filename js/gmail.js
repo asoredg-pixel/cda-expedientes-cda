@@ -2332,12 +2332,30 @@ async function driveEnsureExpedienteFolder(e) {
   return { folderId: folderId, folderLink: folderLink };
 }
 
+/** Año de carpeta Contratos: 0026 / 26 → 2026 (el selector de fecha a veces guarda el año corto). */
+function driveContratoAnioCarpeta(v) {
+  let s = String(v || '').trim();
+  const iso = s.match(/^(\d{4})-/);
+  if (iso) s = iso[1];
+  if (/^00\d{2}$/.test(s)) s = '20' + s.slice(2);
+  else if (/^\d{2}$/.test(s)) s = '20' + s;
+  return s;
+}
+function driveContratoIsoAnioOk(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(iso || '');
+  return driveContratoAnioCarpeta(m[1]) + '-' + m[2] + '-' + m[3];
+}
 /** Recursos/Contratos/<año>/<N° CONTRATISTA>/Informe N (periodo)/Soportes Informe N/Act n - nombre. */
 function driveContratoInformeFolderNames(inf, act) {
   inf = inf || {};
   const limpio = function (s) { return String(s || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim(); };
-  const dmy = function (iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : limpio(iso); };
-  const anio = String(inf.anio || String(inf.inicio || '').slice(0, 4) || new Date().getFullYear());
+  const dmy = function (iso) {
+    const n = typeof driveContratoIsoAnioOk === 'function' ? driveContratoIsoAnioOk(iso) : iso;
+    const m = String(n || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? m[3] + '-' + m[2] + '-' + m[1] : limpio(iso);
+  };
+  const anio = driveContratoAnioCarpeta(inf.anio || String(inf.inicio || '').slice(0, 4) || new Date().getFullYear());
   const per = (inf.desde || inf.hasta) ? ' (' + dmy(inf.desde) + ' a ' + dmy(inf.hasta) + ')' : '';
   const nInf = parseInt(inf.n, 10) || 1;
   const contratista = limpio(inf.contratista).toUpperCase();

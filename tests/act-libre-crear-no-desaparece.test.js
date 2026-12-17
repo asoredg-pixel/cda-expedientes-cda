@@ -28,7 +28,9 @@ function extraer(src, nombres) {
 const nombres = [
   'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'scoreActividadLibreMerge', 'actLibreTieneEntrega', 'actLibreTieneArchivoDrive', 'pickMejorActLibre',
   'actLibreEsEntregaHuerfana',
-  'actLibreEsAltaReciente', 'actLibreKeepLocalOnly', 'clearActividadesLibresLocalCache',
+  'actLibreEsAltaReciente', 'actLibreKeepLocalOnly',
+  'actLibreEsInformeAtendidoArchivable', 'actLibreConservarSiListaParcial',
+  'clearActividadesLibresLocalCache',
   'upsertActividadesLibresFromRemote'
 ]
 

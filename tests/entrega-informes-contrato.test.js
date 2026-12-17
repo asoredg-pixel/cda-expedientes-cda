@@ -96,6 +96,7 @@ describe('Entrega de informes de contrato', () => {
     expect(c.validarInformeContrato(Object.assign({}, ok, { hasta: '2026-06-30' }), contratos)).toMatch(/dentro de las fechas/)
     expect(c.validarInformeContrato(Object.assign({}, ok, { numero: '' }), contratos)).toMatch(/N° de contrato/)
     expect(c.validarInformeContrato(Object.assign({}, ok, { desde: '2026-04-01' }), contratos)).toMatch(/inválido/)
+    expect(c.validarInformeContrato(Object.assign({}, ok, { inicio: '0026-02-10', fin: '0026-05-09', desde: '0026-03-01', hasta: '0026-03-31' }), contratos)).toMatch(/año inválido/)
   })
 
   it('formulario: fechas del contrato siempre visibles (no solo en contrato nuevo)', () => {
@@ -118,11 +119,14 @@ describe('Entrega de informes de contrato', () => {
 
   it('carpeta Drive: Contratos/<año>/<N° CONTRATISTA>/Informe N (periodo)', () => {
     const c = createContext({})
-    runInContext(extraer(gmail, ['driveContratoInformeFolderNames']), c)
+    runInContext(extraer(gmail, ['driveContratoAnioCarpeta', 'driveContratoIsoAnioOk', 'driveContratoInformeFolderNames']), c)
     const n = c.driveContratoInformeFolderNames({ numero: '045/2026', contratista: 'Ana Pérez', inicio: '2026-02-10', anio: '2026', n: 2, desde: '2026-03-01', hasta: '2026-03-31' })
     expect(n.anio).toBe('2026')
     expect(n.contrato).toBe('045-2026 ANA PÉREZ')
     expect(n.informe).toBe('Informe 2 (01-03-2026 a 31-03-2026)')
+    const mal = c.driveContratoInformeFolderNames({ numero: '277', contratista: 'Lina', inicio: '0026-09-14', anio: '0026', n: 1, desde: '0026-09-14', hasta: '0026-12-26' })
+    expect(mal.anio).toBe('2026')
+    expect(mal.informe).toBe('Informe 1 (14-09-2026 a 26-12-2026)')
     const fn = extraer(gmail, ['driveEnsureExpedienteFolder'])
     expect(fn).toContain('if (e._contrato_informe) {')
     expect(fn.indexOf('e._contrato_informe')).toBeLessThan(fn.indexOf('DRIVE_ROOT_EXPEDIENTES_ID'))

@@ -531,6 +531,8 @@ function informeContratosDeResponsable(lista,resp){
 function validarInformeContrato(d,contratos){
   if(!d||!d.numero)return'Indique el N° de contrato';
   if(!d.inicio||!d.fin)return'Indique la fecha de inicio y la fecha final del contrato';
+  const anioIni=parseInt(String(d.inicio).slice(0,4),10)||0;
+  if(anioIni<2015||anioIni>2100)return'La fecha de inicio del contrato tiene un año inválido. Use el año completo (ej. 2026).';
   if(d.inicio>d.fin)return'La fecha final del contrato no puede ser anterior a la de inicio';
   if(!(d.n>=1))return'Indique el N° de informe';
   if(!d.desde||!d.hasta)return'Indique el periodo del informe (desde y hasta)';
@@ -601,18 +603,26 @@ function entregaInformeOnContratoChange(){
   entregaInformeAplicarSugerencia();
   informeBorradorAplicarUi();
 }
+/** 0026-09-14 → 2026-09-14 (año de 2 dígitos mal guardado por el input date). */
+function informeIsoAnioOk(iso){
+  const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m)return String(iso||'');
+  let y=m[1];
+  if(/^00\d{2}$/.test(y))y='20'+y.slice(2);
+  return y+'-'+m[2]+'-'+m[3];
+}
 function collectEntregaInforme(){
   const gv=function(id){return String((document.getElementById(id)||{}).value||'').trim();};
-  const inicio=gv('entrega-inf-inicio');
+  const inicio=informeIsoAnioOk(gv('entrega-inf-inicio'));
   return{
     numero:gv('entrega-inf-numero'),
     contratista:String(responsableActivo||'').trim(),
     inicio:inicio,
-    fin:gv('entrega-inf-fin'),
+    fin:informeIsoAnioOk(gv('entrega-inf-fin')),
     anio:inicio.slice(0,4),
     n:parseInt(gv('entrega-inf-n'),10)||0,
-    desde:gv('entrega-inf-desde'),
-    hasta:gv('entrega-inf-hasta')
+    desde:informeIsoAnioOk(gv('entrega-inf-desde')),
+    hasta:informeIsoAnioOk(gv('entrega-inf-hasta'))
   };
 }
 function syncEntregaInformeModoUi(informe){

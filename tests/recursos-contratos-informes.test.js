@@ -33,7 +33,7 @@ function ctx() {
     taskUsuarioEsAsignado: (t, u) => (t.asignados || []).some(a => a.nombre === u),
     soporteEsPorCorregir: s => s.driveEstado === 'acorregir'
   })
-  runInContext(extraer(gm, ['driveContratoInformeFolderNames']), c)
+  runInContext(extraer(gm, ['driveContratoAnioCarpeta', 'driveContratoIsoAnioOk', 'driveContratoInformeFolderNames']), c)
   runInContext(extraer(rec, ['recursosContratosEsDeAlguno', 'recursosContratosArbol', 'recursosContratosInformesOcultos', 'recursosContratosEsDelContratista']), c)
   return c
 }

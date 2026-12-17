@@ -36,7 +36,7 @@ function ctx(nca, resp) {
     estadoTask: t => t.estado,
     taskUsuarioEsAsignado: (t, u) => (t.asignados || []).some(a => a.nombre === u)
   })
-  runInContext(extraer(gm, ['driveContratoInformeFolderNames']), c)
+  runInContext(extraer(gm, ['driveContratoAnioCarpeta', 'driveContratoIsoAnioOk', 'driveContratoInformeFolderNames']), c)
   runInContext(extraer(rec, ['recursosContratosVisible', 'recursosContratosNombres', 'recursosContratosEsDeAlguno',
     'recursosContratosArbol', 'recursosContratosInformesOcultos']), c)
   return c

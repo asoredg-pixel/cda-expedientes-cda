@@ -13,14 +13,14 @@ const firma = readFileSync(resolve(root, 'js/tramite-firma.js'), 'utf8')
 
 describe('Por firma: Firestore predomina sobre localStorage', () => {
   it('upsert no corta por pending local: usa pickMejorActLibre', () => {
-    const fn = per.match(/function upsertActividadesLibresFromRemote\([\s\S]*?\n\}/)
+    const fn = per.match(/function upsertActividadesLibresFromRemote\([\s\S]*?\nfunction /)
     expect(fn).toBeTruthy()
     expect(fn[0]).toMatch(/pickMejorActLibre\(remT,\s*t\)/)
     expect(fn[0]).not.toMatch(/_pending_fs_sync&&!remT\.eliminada&&scoreActividadLibreMerge/)
   })
 
   it('si local tiene firma más avanzada que remoto, marca pending para re-subir', () => {
-    const fn = per.match(/function upsertActividadesLibresFromRemote\([\s\S]*?\n\}/)
+    const fn = per.match(/function upsertActividadesLibresFromRemote\([\s\S]*?\nfunction /)
     expect(fn[0]).toMatch(/faseFlujoFirmaRank/)
     expect(fn[0]).toMatch(/rL>rR/)
     expect(fn[0]).toMatch(/_pending_fs_sync\s*=\s*true/)

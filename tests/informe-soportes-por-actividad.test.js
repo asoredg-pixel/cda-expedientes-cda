@@ -32,7 +32,7 @@ function extraer(src, nombres) {
 
 function ctxGmail() {
   const c = createContext({})
-  runInContext(extraer(gmail, ['_driveNombreArchivoPlano', '_driveFileExt', '_driveEntregaNExp', 'driveContratoInformeFolderNames', 'driveContratoInformeFilename']), c)
+  runInContext(extraer(gmail, ['_driveNombreArchivoPlano', '_driveFileExt', '_driveEntregaNExp', 'driveContratoAnioCarpeta', 'driveContratoIsoAnioOk', 'driveContratoInformeFolderNames', 'driveContratoInformeFilename']), c)
   return c
 }
 
