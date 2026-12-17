@@ -26,9 +26,13 @@ function extraer(src, nombres) {
 }
 
 const src = 'const _actLibresQuitadosIds=new Set();\n' + extraer(per, [
-  'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneArchivoDrive', 'scoreActividadLibreMerge',
+  'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneArchivoDrive', 'actLibreTieneEntrega',
+  'scoreActividadLibreMerge',
   'pickMejorActLibre', 'mergeActLibresConRemotoParaGuardar', 'actLibresRemotoDoc',
-  'sanitizeActLibreForFirestore', '_fsStripUndefinedDeep', 'quitarBandejaCompartidaDelPayload',
+  'sanitizeActLibreForFirestore', 'actLibreEsInformeAtendidoArchivable', 'actLibresTopeKb',
+  'actLibresTamanoKb', 'aligerarActLibreParaFirestore', 'partirActividadesLibresParaGuardar',
+  'mergeActLibresListasPorId', 'escribirActividadesLibresPartidas',
+  '_fsStripUndefinedDeep', 'quitarBandejaCompartidaDelPayload',
   'actLibresRemotoPreferido', 'escribirParteSistema', 'personaFirestoreId', 'personaFirmaEstable',
   'personasMarcarFirmas', 'guardarPersonasComoDocs', 'moverCamposAPartes', 'saveGlobalFirestore'
 ])
@@ -48,16 +52,17 @@ function armar(opts) {
     window: {
       _db: {},
       _firebaseAuth: { currentUser: { email: 'sec@cda.gov.co' } },
-      _fsDoc: () => 'sistema/global',
+      _fsDoc: (db, col, id) => col + '/' + id,
       _fsGetDoc: opts.getDoc,
       _fsSetDoc: async (ref, payload) => {
-        escritos.push(payload)
-        if (opts.failIf && opts.failIf(payload)) {
+        escritos.push({ ref, payload })
+        if (opts.failIf && opts.failIf(ref, payload)) {
           const err = new Error('payload')
           err.code = 'invalid-argument'
           throw err
         }
       },
+      _fsDeleteField: () => ({ _borrar: true }),
       _lastFsSaveError: null
     }
   })
@@ -72,9 +77,11 @@ describe('Índice global al radicar', () => {
     })
     const ok = await c.saveGlobalFirestore()
     expect(ok).toBe(true)
-    expect(escritos).toHaveLength(1)
-    expect(escritos[0].personas[0].pn_nombre).toBe('Ana')
-    expect(escritos[0].actividadesLibres).toBeUndefined()
+    const global = escritos.find(x => x.ref === 'sistema/global')
+    expect(global).toBeTruthy()
+    // Personas salen a colección / parte; no se tocan actividadesLibres si no se leyeron.
+    expect(escritos.find(x => x.ref === 'personas/p1').payload.pn_nombre).toBe('Ana')
+    expect(global.payload.actividadesLibres).toBeUndefined()
   })
 
   it('si el guardado completo falla, reintenta el índice sin actividades libres', async () => {
@@ -84,12 +91,18 @@ describe('Índice global al radicar', () => {
         exists: () => true,
         data: () => ({ actividadesLibres: [{ id: 'inf1', estado: 'Por verificar' }] })
       }),
-      failIf: payload => Object.prototype.hasOwnProperty.call(payload, 'actividadesLibres')
+      // Falla la escritura de la parte caliente (simula documento demasiado grande / invalid-argument)
+      failIf: (ref, payload) => ref === 'sistema/actividades_libres'
+        && Object.prototype.hasOwnProperty.call(payload, 'actividadesLibres')
     })
     const ok = await c.saveGlobalFirestore()
     expect(ok).toBe(true)
-    expect(escritos).toHaveLength(2)
-    expect(escritos[1].personas[0].pn_nombre).toBe('Ana')
-    expect(escritos[1].actividadesLibres).toBeUndefined()
+    // Split falló → no se vuelve a meter el arreglo gordo en global; personas sí se guardaron.
+    const globals = escritos.filter(x => x.ref === 'sistema/global')
+    expect(globals.length).toBeGreaterThanOrEqual(1)
+    const last = globals[globals.length - 1].payload
+    expect(escritos.find(x => x.ref === 'personas/p1').payload.pn_nombre).toBe('Ana')
+    expect(last.actividadesLibres).toBeUndefined()
+    expect(c.window._sstLibresPartesOk).toBe(false)
   })
 })

@@ -244,6 +244,13 @@ service cloud.firestore {
       allow create, update: if isActiveUser() && puedeEscribirGlobal();
       allow delete: if isAdmin();
     }
+    // Informes de contrato ya Atendida (archivo aparte para no superar 1 MB en actividades_libres).
+    // firebase deploy --only firestore:rules
+    match /sistema/informes_archivo {
+      allow read: if isActiveUser();
+      allow create, update: if isActiveUser() && puedeEscribirGlobal();
+      allow delete: if isAdmin();
+    }
     match /sistema/personas {
       allow read: if isActiveUser();
       allow create, update: if isActiveUser() && puedeEscribirGlobal();

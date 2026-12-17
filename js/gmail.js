@@ -2714,6 +2714,7 @@ async function driveIntentarBorrarSilencioso(fileId) {
   if (typeof driveArchivoReferenciado === 'function' && driveArchivoReferenciado(fileId)) return 'pendiente';
   const tokens = typeof _driveTokensParaRenombrar === 'function' ? _driveTokensParaRenombrar() : [];
   if (!fileId || !tokens.length) return 'pendiente';
+  let saw404 = false;
   for (let i = 0; i < tokens.length; i++) {
     try {
       const res = await fetch(DRIVE_API_BASE + '/files/' + encodeURIComponent(fileId) +
@@ -2722,8 +2723,11 @@ async function driveIntentarBorrarSilencioso(fileId) {
         headers: { Authorization: 'Bearer ' + tokens[i] }
       });
       if (res.ok) return 'ok';
+      if (res.status === 404) saw404 = true;
     } catch (err) {}
   }
+  // Ya no existe: no hacer GET (evita spam 404 en consola / PC del responsable).
+  if (saw404) return 'gone';
   const visible = await _driveVerArchivoConTokens(fileId);
   return visible ? 'pendiente' : 'gone';
 }

@@ -1443,20 +1443,33 @@ async function actLibresRemotoDoc(ref){
     return null;
   }
 }
-/** Lee actividades libres del documento partido; si no existe o las reglas aún no lo permiten, usa sistema/global. */
+/** Une lista caliente + archivo de informes Atendida (+ fallback global). */
 async function actLibresRemotoPreferido(){
   const db=window._db;
-  if(db&&window._fsGetDoc&&window._fsDoc){
-    try{
-      const snap=await window._fsGetDoc(window._fsDoc(db,'sistema','actividades_libres'));
-      const existe=snap&&(typeof snap.exists==='function'?snap.exists():!!snap.exists);
-      if(existe){
-        const data=snap.data?snap.data():null;
-        if(data&&Array.isArray(data.actividadesLibres))return data.actividadesLibres;
-      }
-    }catch(err){
-      console.warn('actLibres parte:',err);
+  if(!db||!window._fsGetDoc||!window._fsDoc)return [];
+  let hot=null,arch=null;
+  try{
+    const snap=await window._fsGetDoc(window._fsDoc(db,'sistema','actividades_libres'));
+    const existe=snap&&(typeof snap.exists==='function'?snap.exists():!!snap.exists);
+    if(existe){
+      const data=snap.data?snap.data():null;
+      if(data&&Array.isArray(data.actividadesLibres))hot=data.actividadesLibres;
     }
+  }catch(err){
+    console.warn('actLibres parte:',err);
+  }
+  try{
+    const snapA=await window._fsGetDoc(window._fsDoc(db,'sistema','informes_archivo'));
+    const exA=snapA&&(typeof snapA.exists==='function'?snapA.exists():!!snapA.exists);
+    if(exA){
+      const dataA=snapA.data?snapA.data():null;
+      if(dataA&&Array.isArray(dataA.informesArchivo))arch=dataA.informesArchivo;
+    }
+  }catch(errA){
+    console.warn('informes_archivo parte:',errA);
+  }
+  if(hot!=null||arch!=null){
+    return mergeActLibresListasPorId(hot||[],arch||[]);
   }
   return actLibresRemotoDoc(window._fsDoc(db,'sistema','global'));
 }
@@ -1578,6 +1591,13 @@ async function moverCamposAPartes(payload){
     if(!Object.prototype.hasOwnProperty.call(payload,campo))continue;
     let ok=false;
     let porColeccion=false;
+    if(campo==='actividadesLibres'){
+      ok=await escribirActividadesLibresPartidas(payload.actividadesLibres);
+      window._sstLibresPartesOk=!!ok;
+      if(ok)payload[campo]=window._fsDeleteField();
+      else delete payload.actividadesLibres; // nunca volcar el arreglo gordo en sistema/global
+      continue;
+    }
     if(campo==='personas'){
       ok=await guardarPersonasComoDocs(payload.personas);
       porColeccion=ok;
@@ -1611,6 +1631,11 @@ function aplicarParteSistema(campo,valor,silencioso){
       ?mergeActividadesLibresFromRemote(typeof actLibresRemotoCombinado==='function'?actLibresRemotoCombinado('parte:libres',valor):valor)
       :valor;
     changed=true;
+  }else if(campo==='informesArchivo'&&Array.isArray(valor)){
+    actividadesLibres=typeof mergeActividadesLibresFromRemote==='function'
+      ?mergeActividadesLibresFromRemote(typeof actLibresRemotoCombinado==='function'?actLibresRemotoCombinado('parte:informes_archivo',valor):valor)
+      :mergeActLibresListasPorId(actividadesLibres||[],valor);
+    changed=true;
   }else if(campo==='agendaEventos'&&Array.isArray(valor)){
     agendaEventos=valor;
     changed=true;
@@ -1627,6 +1652,7 @@ async function cargarPartesSistema(){
   if(!db||!window._fsGetDoc||!window._fsDoc)return;
   const partes=[
     ['actividades_libres','actividadesLibres'],
+    ['informes_archivo','informesArchivo'],
     ['personas','personas'],
     ['agenda','agendaEventos'],
     ['fichas','ncaPinsByUser']
@@ -1651,6 +1677,7 @@ function escucharPartesSistema(){
   window._sstParteUnsubs=[];
   const partes=[
     ['actividades_libres','actividadesLibres'],
+    ['informes_archivo','informesArchivo'],
     ['personas','personas'],
     ['agenda','agendaEventos'],
     ['fichas','ncaPinsByUser']
@@ -1661,18 +1688,23 @@ function escucharPartesSistema(){
       if(!existe)return;
       const data=snap.data?snap.data()||{}:{};
       if(!Object.prototype.hasOwnProperty.call(data,par[1]))return;
-      if(_localSaving&&par[1]==='actividadesLibres'){
-        if(typeof diferirActLibresSnap==='function')diferirActLibresSnap('parte:libres',data.actividadesLibres,false);
+      if(_localSaving&&(par[1]==='actividadesLibres'||par[1]==='informesArchivo')){
+        const lista=par[1]==='informesArchivo'?data.informesArchivo:data.actividadesLibres;
+        const clave=par[1]==='informesArchivo'?'parte:informes_archivo':'parte:libres';
+        if(typeof diferirActLibresSnap==='function')diferirActLibresSnap(clave,lista,false);
         return;
       }
-      if(par[1]==='actividadesLibres'&&typeof cancelarActLibresSnapDiferido==='function')cancelarActLibresSnapDiferido('parte:libres');
+      if((par[1]==='actividadesLibres'||par[1]==='informesArchivo')&&typeof cancelarActLibresSnapDiferido==='function'){
+        cancelarActLibresSnapDiferido(par[1]==='informesArchivo'?'parte:informes_archivo':'parte:libres');
+      }
       aplicarParteSistema(par[1],data[par[1]],false);
     },function(err){console.warn('parte sistema',par[0],err);});
     window._sstParteUnsubs.push(unsub);
   });
 }
 
-/** Guarda libres del depto en departamentos/{deptoId} (permiso de responsable/encargado). */
+/** Guarda libres del depto en departamentos/{deptoId} (permiso de responsable/encargado).
+ *  Solo lista caliente: informes Atendida viven en sistema/informes_archivo (evita >1 MB). */
 async function saveActividadesLibresDeptoFirestore(deptoId){
   const db=window._db;
   const d=String(deptoId||'').trim();
@@ -1680,9 +1712,11 @@ async function saveActividadesLibresDeptoFirestore(deptoId){
   if(typeof DEPTOS_FIRESTORE!=='undefined'&&DEPTOS_FIRESTORE.indexOf(d)<0)return false;
   try{
     const ref=window._fsDoc(db,'departamentos',d);
-    let list=actividadesLibresForDepto(d).map(function(t){
-      return sanitizeActLibreForFirestore(t);
-    }).filter(Boolean);
+    let list=actividadesLibresForDepto(d)
+      .filter(function(t){return !actLibreEsInformeAtendidoArchivable(t);})
+      .map(function(t){
+        return typeof aligerarActLibreParaFirestore==='function'?aligerarActLibreParaFirestore(t):sanitizeActLibreForFirestore(t);
+      }).filter(Boolean);
     if(window._fsGetDoc){
       const remotoLibres=await actLibresRemotoDoc(ref);
       if(remotoLibres==null){
@@ -1690,7 +1724,17 @@ async function saveActividadesLibresDeptoFirestore(deptoId){
         updateSyncIndicator('error');
         return false;
       }
-      list=mergeActLibresConRemotoParaGuardar(list,remotoLibres);
+      // Remoto depto puede traer Atendida viejos: no reinyectarlos a la lista caliente.
+      const remotoCaliente=(remotoLibres||[]).filter(function(t){return !actLibreEsInformeAtendidoArchivable(t);});
+      list=mergeActLibresConRemotoParaGuardar(list,remotoCaliente);
+      list=list.filter(function(t){return !actLibreEsInformeAtendidoArchivable(t);});
+    }
+    const kb=actLibresTamanoKb(list);
+    const tope=actLibresTopeKb();
+    if(kb>tope){
+      window._lastFsSaveError={code:'libres-tamano',msg:'Libres del depto ~'+kb+' KB (máx. '+tope+'); no se sobrescribe'};
+      updateSyncIndicator('error');
+      return false;
     }
     const payload=typeof _fsStripUndefinedDeep==='function'
       ?_fsStripUndefinedDeep({actividadesLibres:list,updatedAt:new Date().toISOString()})
@@ -1733,6 +1777,118 @@ function sanitizeActLibreForFirestore(t){
   return copy;
 }
 window.sanitizeActLibreForFirestore=sanitizeActLibreForFirestore;
+
+/** Informe de contrato ya cerrado: va a sistema/informes_archivo (no a la lista caliente). */
+function actLibreEsInformeAtendidoArchivable(t){
+  if(!t||t.eliminada||!t.informeContrato)return false;
+  if(t._pending_fs_sync)return false;
+  const est=String(t.estado||'').trim();
+  if(est==='Por verificar'||est==='Por corregir'||est==='En ejecución'||est==='Vencida')return false;
+  if(est==='Atendida'||est==='Completada')return true;
+  return !!String(t.fechaAtendida||'').trim();
+}
+window.actLibreEsInformeAtendidoArchivable=actLibreEsInformeAtendidoArchivable;
+
+/** Tope práctico bajo el límite de 1 MB de un documento Firestore. */
+function actLibresTopeKb(){
+  return Number((typeof window!=='undefined'&&window.ACT_LIBRES_MAX_KB)||900)||900;
+}
+function actLibresTamanoKb(lista){
+  try{return Math.round(JSON.stringify(lista||[]).length/1024);}catch(e){return 0;}
+}
+
+/** Aligera Atendida: quita versiones viejas / por corregir (el PDF vigente basta). */
+function aligerarActLibreParaFirestore(t){
+  const copy=sanitizeActLibreForFirestore(t);
+  if(!copy)return null;
+  if(!actLibreEsInformeAtendidoArchivable(copy)&&!(copy.informeContrato&&(copy.estado==='Atendida'||copy.fechaAtendida)))return copy;
+  copy.soportes=(copy.soportes||[]).filter(function(s){
+    if(!s)return false;
+    if(s.version_historial||s.activo===false)return false;
+    const de=String(s.driveEstado||'').toLowerCase();
+    if(de==='acorregir'||de==='corregir')return false;
+    if(typeof soporteEsPorCorregir==='function'&&soporteEsPorCorregir(s))return false;
+    return true;
+  });
+  if(Array.isArray(copy.historial)&&copy.historial.length>40)copy.historial=copy.historial.slice(-40);
+  if(Array.isArray(copy.comentarios)&&copy.comentarios.length>20)copy.comentarios=copy.comentarios.slice(-20);
+  delete copy._drive_ops;
+  return copy;
+}
+window.aligerarActLibreParaFirestore=aligerarActLibreParaFirestore;
+
+/** Parte: calientes (actividades_libres) + informes Atendida (informes_archivo). */
+function partirActividadesLibresParaGuardar(lista){
+  const calientes=[],archivoInformes=[];
+  (lista||[]).forEach(function(t){
+    if(!t)return;
+    // Criterio ANTES de sanitize (este borra _pending_fs_sync).
+    const aArchivo=actLibreEsInformeAtendidoArchivable(t);
+    const s=aligerarActLibreParaFirestore(t);
+    if(!s)return;
+    if(aArchivo)archivoInformes.push(s);
+    else calientes.push(s);
+  });
+  return{calientes:calientes,archivoInformes:archivoInformes};
+}
+window.partirActividadesLibresParaGuardar=partirActividadesLibresParaGuardar;
+
+function mergeActLibresListasPorId(a,b){
+  const byId=new Map();
+  (a||[]).concat(b||[]).forEach(function(t){
+    if(!t||!t.id)return;
+    const id=String(t.id);
+    const prev=byId.get(id);
+    byId.set(id,prev?(typeof pickMejorActLibre==='function'?pickMejorActLibre(prev,t):t):t);
+  });
+  return Array.from(byId.values());
+}
+
+/**
+ * Escribe lista caliente + archivo de informes Atendida.
+ * Si informes_archivo falla (reglas sin desplegar), intenta un solo doc aligerado si cabe.
+ */
+async function escribirActividadesLibresPartidas(listaCompleta){
+  const parted=partirActividadesLibresParaGuardar(listaCompleta);
+  const tope=actLibresTopeKb();
+  let kbHot=actLibresTamanoKb(parted.calientes);
+  let kbArch=actLibresTamanoKb(parted.archivoInformes);
+  if(kbHot>tope||kbArch>tope){
+    window._lastFsSaveError={
+      code:'libres-tamano',
+      msg:'Lista de actividades libres demasiado grande (~'+Math.max(kbHot,kbArch)+' KB / máx. '+tope+'). No se guardó la entrega en Por revisar.'
+    };
+    console.warn('escribirActividadesLibresPartidas: tamaño',kbHot,kbArch);
+    return false;
+  }
+  const okHot=await escribirParteSistema('actividades_libres','actividadesLibres',parted.calientes);
+  const okArch=await escribirParteSistema('informes_archivo','informesArchivo',parted.archivoInformes);
+  window._sstLibresKb={calientes:kbHot,archivo:kbArch,okHot:okHot,okArch:okArch};
+  if(okHot&&okArch)return true;
+  if(okHot&&!okArch){
+    // Reglas antiguas: meter archivo aligerado en el doc caliente si aún cabe.
+    const junto=parted.calientes.concat(parted.archivoInformes);
+    const kbJ=actLibresTamanoKb(junto);
+    if(kbJ<=tope){
+      const ok=await escribirParteSistema('actividades_libres','actividadesLibres',junto);
+      if(ok){
+        console.warn('escribirActividadesLibresPartidas: informes_archivo no writable; unidos en actividades_libres (~'+kbJ+' KB). Despliegue firestore.rules.');
+        return true;
+      }
+    }
+    window._lastFsSaveError={
+      code:'libres-archivo',
+      msg:'No se pudo escribir sistema/informes_archivo. Despliegue reglas Firestore (informes_archivo) y reintente.'
+    };
+    return false;
+  }
+  if(!okHot){
+    window._lastFsSaveError=window._lastFsSaveError||{code:'libres-write',msg:'No se pudo guardar actividades libres'};
+    return false;
+  }
+  return false;
+}
+window.escribirActividadesLibresPartidas=escribirActividadesLibresPartidas;
 
 /**
  * Persiste actividadesLibres: prioriza sistema/global (encargado NCA / marcadores),
@@ -1791,13 +1947,16 @@ async function persistActividadesLibresFirestore(){
     if(window._pendingActLibreEntrega)window._pendingActLibreEntrega=null;
     try{persistExpLocal();}catch(e){}
   }else{
-    window._lastFsSaveError=globalErr||deptoErr||{
+    window._lastFsSaveError=globalErr||deptoErr||window._lastFsSaveError||{
       code:globalOk&&!globalLibres?'libres-omitidas':'permission-denied',
       msg:globalOk&&!globalLibres
         ?'El índice se guardó pero la lista de actividades libres no; reintentando…'
         :'No se pudo guardar en global ni en departamento'
     };
     console.warn('persistActividadesLibresFirestore: libres no persistidas',window._lastFsSaveError);
+    if(typeof notif==='function'&&window._lastFsSaveError&&window._lastFsSaveError.code==='libres-tamano'){
+      notif(window._lastFsSaveError.msg||'No se pudo guardar la entrega (documento lleno). El archivo puede estar en Drive pero no en Por revisar.','err');
+    }
   }
   setTimeout(function(){_localSaving=false;},1800);
   return libresOk;
@@ -1877,10 +2036,10 @@ async function saveGlobalFirestore(){
     if(!incluirLibres)delete payload.actividadesLibres;
     if(typeof _fsStripUndefinedDeep==='function')payload=_fsStripUndefinedDeep(payload);
     quitarBandejaCompartidaDelPayload(payload);
+    window._sstLibresPartesOk=undefined;
     await moverCamposAPartes(payload);
-    // incluirLibres=true ⇒ lista escrita en global o en sistema/actividades_libres (parte).
-    // incluirLibres=false ⇒ solo índice; no tocar _pending_fs_sync.
-    let libresEscritas=incluirLibres;
+    // incluirLibres=true ⇒ lista en partes (caliente + archivo). False si el split falló.
+    let libresEscritas=!!incluirLibres&&window._sstLibresPartesOk!==false;
     try{
       await window._fsSetDoc(refGlobal,payload,{merge:true});
     }catch(errWrite){

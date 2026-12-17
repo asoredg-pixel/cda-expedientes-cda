@@ -28,10 +28,14 @@ function extraer(src, nombres) {
 
 const BORRAR = { _borrar: true }
 const srcSave = 'const _actLibresQuitadosIds=new Set();\n' + extraer(per, [
-  'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneArchivoDrive', 'scoreActividadLibreMerge',
+  'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneArchivoDrive', 'actLibreTieneEntrega',
+  'scoreActividadLibreMerge',
   'pickMejorActLibre', 'mergeActLibresConRemotoParaGuardar', 'actLibresRemotoDoc', 'actLibresRemotoPreferido',
   'escribirParteSistema', 'personaFirestoreId', 'personaFirmaEstable', 'personasMarcarFirmas',
-  'guardarPersonasComoDocs', 'moverCamposAPartes', 'sanitizeActLibreForFirestore', '_fsStripUndefinedDeep',
+  'guardarPersonasComoDocs', 'sanitizeActLibreForFirestore',
+  'actLibreEsInformeAtendidoArchivable', 'actLibresTopeKb', 'actLibresTamanoKb', 'aligerarActLibreParaFirestore',
+  'partirActividadesLibresParaGuardar', 'mergeActLibresListasPorId', 'escribirActividadesLibresPartidas',
+  'moverCamposAPartes', '_fsStripUndefinedDeep',
   'quitarBandejaCompartidaDelPayload', 'saveGlobalFirestore'
 ])
 
@@ -95,8 +99,8 @@ describe('expedientes de departamentos sin datos', () => {
 })
 
 describe('sistema/global partido', () => {
-  it('las reglas abren las cuatro partes y cierran cualquier otro documento', () => {
-    ['actividades_libres', 'personas', 'agenda', 'fichas'].forEach(function(id) {
+  it('las reglas abren las partes (incl. informes_archivo) y cierran cualquier otro documento', () => {
+    ['actividades_libres', 'informes_archivo', 'personas', 'agenda', 'fichas'].forEach(function(id) {
       expect(rules).toContain('match /sistema/' + id + ' {')
     })
     expect(rules).toContain('match /personas/{personaId} {')
@@ -115,6 +119,7 @@ describe('sistema/global partido', () => {
     expect(global.agendaEventos).toBe(BORRAR)
     expect(escritos.find(x => x.ref === 'personas/p1').payload.pn_nombre).toBe('Ana')
     expect(escritos.find(x => x.ref === 'sistema/actividades_libres').payload.actividadesLibres[0].id).toBe('L1')
+    expect(escritos.find(x => x.ref === 'sistema/informes_archivo').payload.informesArchivo).toEqual([])
     expect(escritos.find(x => x.ref === 'sistema/agenda').payload.agendaEventos[0].id).toBe('a1')
   })
 
@@ -129,7 +134,7 @@ describe('sistema/global partido', () => {
     expect(global.actividadesLibres).toBe(BORRAR)
   })
 
-  it('las libres se leen del documento partido y, si no está, de global', async () => {
+  it('las libres se leen del documento partido (+ archivo) y, si no está, de global', async () => {
     const c = createContext({
       console: { warn: () => {} },
       window: {
@@ -137,14 +142,21 @@ describe('sistema/global partido', () => {
         _fsDoc: (db, col, id) => col + '/' + id,
         _fsGetDoc: async ref => {
           if (ref === 'sistema/actividades_libres') return { exists: () => true, data: () => ({ actividadesLibres: [{ id: 'parte' }] }) }
+          if (ref === 'sistema/informes_archivo') return { exists: () => true, data: () => ({ informesArchivo: [{ id: 'arch' }] }) }
           return { exists: () => true, data: () => ({ actividadesLibres: [{ id: 'global' }] }) }
         }
       }
     })
-    runInContext(extraer(per, ['actLibresRemotoDoc', 'actLibresRemotoPreferido']), c)
-    expect((await c.actLibresRemotoPreferido())[0].id).toBe('parte')
+    runInContext(extraer(per, [
+      'actLibreEventTs', 'actLibreEsPorCorregirMerge', 'actLibreTieneArchivoDrive', 'actLibreTieneEntrega',
+      'scoreActividadLibreMerge', 'pickMejorActLibre', 'mergeActLibresListasPorId',
+      'actLibresRemotoDoc', 'actLibresRemotoPreferido'
+    ]), c)
+    const rem = await c.actLibresRemotoPreferido()
+    expect(rem.map(t => t.id).sort()).toEqual(['arch', 'parte'])
     c.window._fsGetDoc = async ref => {
       if (ref === 'sistema/actividades_libres') return { exists: () => false, data: () => ({}) }
+      if (ref === 'sistema/informes_archivo') return { exists: () => false, data: () => ({}) }
       return { exists: () => true, data: () => ({ actividadesLibres: [{ id: 'global' }] }) }
     }
     expect((await c.actLibresRemotoPreferido())[0].id).toBe('global')
