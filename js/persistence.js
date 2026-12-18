@@ -854,6 +854,13 @@ async function saveExpedienteDoc(deptoId,exp){
   const expId=expedienteDocId(exp);
   if(!expId){console.warn('saveExpedienteDoc: expediente sin _exp');return false;}
   aplicarMarcasBandeja(exp);
+  // Restaurado en memoria pero Firestore aún tiene la fecha: merge no la borra si se omite.
+  if(exp._eliminado===false||exp._eliminado==='false'){
+    exp._eliminado=false;
+    exp._eliminado_en='';
+    exp._eliminado_por='';
+    exp._eliminado_motivo='';
+  }
   const depto=resolveDeptoFirestoreId(deptoId,exp);
   const ref=expedienteDocRef(db,depto,expId);
   if(!ref){console.warn('saveExpedienteDoc: ref nula',depto,expId);return false;}
@@ -1067,21 +1074,27 @@ async function fetchExpedientePorNumero(expId){
   if(!db||!window._fsGetDoc||!window._fsDoc)return null;
   const id=String(expId||'').trim();
   if(!id)return null;
+  const ids=[id];
+  const idUp=id.toUpperCase();
+  if(idUp!==id)ids.push(idUp);
   const deptos=(typeof DEPTOS_EXPEDIENTES_ACTIVOS!=='undefined'&&DEPTOS_EXPEDIENTES_ACTIVOS.length)
     ?DEPTOS_EXPEDIENTES_ACTIVOS
     :(typeof DEPTOS_FIRESTORE!=='undefined'?DEPTOS_FIRESTORE:['guaviare']);
-  for(let i=0;i<deptos.length;i++){
-    const depto=deptos[i];
-    try{
-      const ref=window._fsDoc(db,'departamentos',depto,'expedientes',id);
-      const snap=await window._fsGetDoc(ref);
-      if(snap.exists()){
-        const data=snap.data()||{};
-        const expIdNorm=String(data._exp||data.id||snap.id||'').trim();
-        return Object.assign({},data,{_exp:expIdNorm,id:expIdNorm,_depto:data._depto||depto});
+  for(let k=0;k<ids.length;k++){
+    const idTry=ids[k];
+    for(let i=0;i<deptos.length;i++){
+      const depto=deptos[i];
+      try{
+        const ref=window._fsDoc(db,'departamentos',depto,'expedientes',idTry);
+        const snap=await window._fsGetDoc(ref);
+        if(snap.exists()){
+          const data=snap.data()||{};
+          const expIdNorm=String(data._exp||data.id||snap.id||'').trim();
+          return Object.assign({},data,{_exp:expIdNorm,id:expIdNorm,_depto:data._depto||depto});
+        }
+      }catch(err){
+        console.warn('fetchExpedientePorNumero:',depto,idTry,err&&err.code||err);
       }
-    }catch(err){
-      console.warn('fetchExpedientePorNumero:',depto,id,err&&err.code||err);
     }
   }
   return null;

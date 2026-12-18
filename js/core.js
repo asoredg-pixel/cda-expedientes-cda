@@ -31877,7 +31877,8 @@ function actLibrePqrsFiltrarSug(inp){
   const list=typeof buscarExpedientesEntregaResp==='function'?buscarExpedientesEntregaResp(q,12):[];
   const ql=q.toLowerCase();
   const exact=q&&typeof getExpById==='function'?getExpById(q):null;
-  const hasExact=!!exact||list.some(function(e){return String(e._exp||'').trim().toLowerCase()===ql;});
+  const exactVivo=!!(exact&&!(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(exact)));
+  const hasExact=exactVivo||list.some(function(e){return String(e._exp||'').trim().toLowerCase()===ql;});
   let html=list.map(function(e){
     const nom=typeof getNom==='function'?getNom(e):'';
     const esPqrs=(typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e))||(typeof esTramitePqrs==='function'&&esTramitePqrs(e._tramite));
@@ -31900,7 +31901,7 @@ function actLibrePqrsFiltrarSug(inp){
 }
 function actLibreExpPickExistente(expNum){
   const e=typeof getExpById==='function'?getExpById(expNum):null;
-  if(!e){notif('Expediente no encontrado','err');return;}
+  if(!e||(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(e))){notif('Expediente no encontrado','err');return;}
   window._actLibrePqrsCrear=false;
   window._actLibrePqrsExpId='';
   window._actLibreExpSel={tipo:'exp',expId:String(e._exp||expNum)};
@@ -35499,6 +35500,7 @@ function expNumeroDuplicado(expId,opts){
     const num=String(e._exp||'').trim();
     if(!num||num.toLowerCase()!==idLc)return false;
     if(exclude&&num.toLowerCase()===exclude.toLowerCase())return false;
+    if(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(e))return false;
     return true;
   })||null;
 }

@@ -402,6 +402,15 @@ function guardarExpCore(stayOnForm){
   if(!expId&&editId)expId=String(editId);
   if(!editId)expId=String(expId||'').trim().toUpperCase();
   if(!expId){notif('Complete N° Expediente','err');return;}
+  if(!editId&&window._guardarExpYaTraido!==expId){
+    const enMem=(exps||[]).some(function(x){return String(x&&x._exp||'').trim().toUpperCase()===expId;});
+    if(!enMem&&typeof traerExpedienteSiFalta==='function'){
+      window._guardarExpYaTraido=expId;
+      Promise.resolve(traerExpedienteSiFalta(expId)).then(function(){guardarExpCore(stayOnForm);}).catch(function(){guardarExpCore(stayOnForm);});
+      return;
+    }
+  }
+  if(window._guardarExpYaTraido===expId)window._guardarExpYaTraido='';
   const fechaCollect=collectFechasEstado();
   if(!fechaCollect._fecha&&(stayOnForm||window._conPanelPqrsContableOnly||contablePaletaPuedeGuardar())){
     const prev=exps.find(x=>x._exp===(editId||expId));
@@ -666,6 +675,8 @@ function guardarExpCore(stayOnForm){
   if(!data._sancionatorio)data._exp_sancionatorio='';
   let idx=editId?exps.findIndex(e=>e._exp===editId):-1;
   if(idx<0)idx=exps.findIndex(e=>e._exp===expId);
+  const prevEnPapelera=idx>=0&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(exps[idx]);
+  if(prevEnPapelera&&!editId)idx=-1;
   if((esModoResponsable()||(typeof esModoContratista==='function'&&esModoContratista()))&&responsableActivo){
     const secs=getRegSeccionesResponsableActivo();
     if(idx<0&&!(secs&&secs.includes('control'))){
@@ -719,11 +730,21 @@ function guardarExpCore(stayOnForm){
   }else{
     const dup=expNumeroDuplicado(expId);
     if(dup){alertRegistroDuplicado(expId,'expediente',dup);return;}
-    exps.push({...data,historial:rebuildHistorial(data,[])});
+    const prevPap=(exps||[]).find(function(x){return String(x&&x._exp||'').trim()===String(expId||'').trim();});
+    const altaSobrePapelera=!!(prevPap&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(prevPap));
+    if(altaSobrePapelera){
+      if(typeof papeleraReactivarParaAlta==='function')papeleraReactivarParaAlta(data,prevPap);
+      else{data._eliminado=false;data._eliminado_en='';data._eliminado_por='';data._eliminado_motivo='';}
+      const ixP=exps.findIndex(function(x){return String(x&&x._exp||'').trim()===String(expId||'').trim();});
+      const rec={...data,historial:rebuildHistorial(data,prevPap.historial||[])};
+      if(ixP>=0)exps[ixP]=rec;else exps.push(rec);
+    }else{
+      exps.push({...data,historial:rebuildHistorial(data,[])});
+    }
     editId=expId;
     const esPqrsExp=esPqrsSecretaria(data)||esTramitePqrs(data._tramite);
     if(esPqrsExp)logAudit('Creó PQRSD ['+expId+']','pqrsd',expId);
-    else logAudit('Creó expediente ['+expId+']','expedientes',expId);
+    else logAudit(altaSobrePapelera?('Creó de nuevo expediente ['+expId+']'):('Creó expediente ['+expId+']'),'expedientes',expId);
   }
   if(!window._conPanelPqrsContableOnly){
     upsertPersonaCatalog(data);

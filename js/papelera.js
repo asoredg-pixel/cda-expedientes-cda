@@ -21,7 +21,49 @@ function puedeUsarPapelera(){
 }
 
 function expEstaEnPapelera(e){
-  return !!(e&&(e._eliminado||e._eliminado_en));
+  if(!e)return false;
+  // Restaurado: _eliminado=false. Un _eliminado_en viejo no debe devolverlo a la papelera
+  // (setDoc merge:true no borra el campo si el cliente solo hace delete en memoria).
+  if(e._eliminado===false||e._eliminado==='false')return false;
+  return !!(e._eliminado||e._eliminado_en);
+}
+/** merge:true no borra campos omitidos: la restauración debe escribirlos vacíos. */
+function papeleraCamposRestaurados(e){
+  if(!e)return e;
+  e._eliminado=false;
+  e._eliminado_en='';
+  e._eliminado_por='';
+  e._eliminado_motivo='';
+  e._drive_trash=[];
+  e._drive_folder_name_prev='';
+  return e;
+}
+/** Alta con el mismo número de un expediente en papelera: ficha nueva, misma carpeta Drive y documentos. */
+function papeleraReactivarParaAlta(data,yaExp){
+  if(!data||!yaExp)return data;
+  data._drive_folder_id=yaExp._drive_folder_id||data._drive_folder_id||'';
+  data._drive_folder_link=yaExp._drive_folder_link||data._drive_folder_link||'';
+  if(Array.isArray(yaExp.tasks)&&yaExp.tasks.length)
+    data.tasks=yaExp.tasks.slice();
+  else if(!Array.isArray(data.tasks))
+    data.tasks=[];
+  if(typeof papeleraRestoreExpedienteDrive==='function'){
+    Promise.resolve(papeleraRestoreExpedienteDrive(yaExp)).catch(function(err){console.warn('alta sobre papelera drive:',err);});
+  }
+  (data.tasks||[]).forEach(function(tk){
+    if(!tk)return;
+    const porExp=String(tk.eliminadaMotivo||'').indexOf('Expediente a papelera')===0;
+    if(!tk.eliminada||!porExp)return;
+    tk.eliminada=false;
+    tk.eliminadaEn='';
+    tk.eliminadaPor='';
+    tk.eliminadaMotivo='';
+    tk._drive_trash=[];
+  });
+  if(Array.isArray(yaExp.historial)&&yaExp.historial.length)
+    data.historial=(yaExp.historial||[]).concat(data.historial||[]);
+  papeleraCamposRestaurados(data);
+  return data;
 }
 
 function papeleraParseFecha(v){
@@ -226,11 +268,11 @@ async function restaurarActividadPapelera(expId,taskId){
   try{await papeleraRestoreTaskDrive(t);}catch(err){console.warn('restore drive:',err);}
   const ok=typeof mutateTask==='function'&&mutateTask(expId,taskId,function(tk){
     tk.eliminada=false;
-    delete tk.eliminadaEn;
-    delete tk.eliminadaPor;
-    delete tk.eliminadaMotivo;
-    delete tk._drive_trash;
-    delete tk._drive_folder_name_prev;
+    tk.eliminadaEn='';
+    tk.eliminadaPor='';
+    tk.eliminadaMotivo='';
+    tk._drive_trash=[];
+    tk._drive_folder_name_prev='';
     if(tk.firmaWf&&tk.firmaWf.cerrada_por_eliminacion){
       const fw=Object.assign({},tk.firmaWf);
       delete fw.cerrada_por_eliminacion;
@@ -342,20 +384,15 @@ async function restaurarExpedientePapelera(expId){
     if(!porExp)continue; // otras eliminaciones independientes siguen en papelera
     try{await papeleraRestoreTaskDrive(tk);}catch(err){}
     tk.eliminada=false;
-    delete tk.eliminadaEn;
-    delete tk.eliminadaPor;
-    delete tk.eliminadaMotivo;
-    delete tk._drive_trash;
+    tk.eliminadaEn='';
+    tk.eliminadaPor='';
+    tk.eliminadaMotivo='';
+    tk._drive_trash=[];
     if(!Array.isArray(tk.historial))tk.historial=[];
     tk.historial.push({tipo:'restauracion',fecha:typeof hoy==='function'?hoy():new Date().toISOString().slice(0,10),por:papeleraAutor(),nota:'Restaurada con el expediente'});
   }
   e.tasks=tasks;
-  e._eliminado=false;
-  delete e._eliminado_en;
-  delete e._eliminado_por;
-  delete e._eliminado_motivo;
-  delete e._drive_trash;
-  delete e._drive_folder_name_prev;
+  papeleraCamposRestaurados(e);
   e._pending_fs_sync=true;
   if(typeof persistExpedienteGranular==='function')await persistExpedienteGranular(e,false);
   if(typeof logAudit==='function')logAudit('Papelera: restauró expediente ['+id+']','papelera',id);
@@ -443,8 +480,8 @@ async function papeleraRestoreExpedienteDrive(e){
   if(e._drive_folder_id&&e._drive_folder_name_prev&&typeof driveRenameInstitutional==='function'){
     try{await driveRenameInstitutional(e._drive_folder_id,e._drive_folder_name_prev);}catch(err){}
   }
-  delete e._drive_trash;
-  delete e._drive_folder_name_prev;
+  e._drive_trash=[];
+  e._drive_folder_name_prev='';
 }
 
 function collectPapeleraItems(deptoId){
@@ -697,6 +734,8 @@ function papeleraSchedulePurge(){
 
 window.puedeUsarPapelera=puedeUsarPapelera;
 window.expEstaEnPapelera=expEstaEnPapelera;
+window.papeleraCamposRestaurados=papeleraCamposRestaurados;
+window.papeleraReactivarParaAlta=papeleraReactivarParaAlta;
 window.softDeleteActividad=softDeleteActividad;
 window.restaurarActividadPapelera=restaurarActividadPapelera;
 window.eliminarDefinitivoActividadPapelera=eliminarDefinitivoActividadPapelera;

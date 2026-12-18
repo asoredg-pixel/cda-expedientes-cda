@@ -2082,7 +2082,9 @@ function reviewAsocCrearExpGuardar(){
   const tram=reviewAsocTramitesCrear().find(function(t){return String(t.id)===tid;});
   if(!tram){notif('Seleccione el tipo de trámite','err');return;}
   if(!expId){notif('Complete N° Expediente','err');return;}
-  if((typeof getExpById==='function'&&getExpById(expId))||(typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId))){
+  const yaAsoc=typeof getExpById==='function'?getExpById(expId):null;
+  const yaAsocVivo=!!(yaAsoc&&!(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(yaAsoc)));
+  if(yaAsocVivo||(typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId))){
     notif('Ya existe un registro con el N° «'+expId+'» — búsquelo y use 🖇️ Asociar','err');
     return;
   }
@@ -2114,7 +2116,13 @@ function reviewAsocCrearExpGuardar(){
   if(hist[0])hist[0].desc=String(hist[0].desc||'Apertura del proceso / trámite')+' · '+origenLbl+(quien?' por '+quien:'');
   data.historial=hist;
   if(!Array.isArray(exps))exps=[];
-  exps.push(data);
+  const yaPapAsoc=(exps||[]).find(function(x){return String(x&&x._exp||'').trim().toLowerCase()===String(expId||'').trim().toLowerCase();});
+  if(yaPapAsoc&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(yaPapAsoc)){
+    if(typeof papeleraReactivarParaAlta==='function')papeleraReactivarParaAlta(data,yaPapAsoc);
+    else{data._eliminado=false;data._eliminado_en='';data._eliminado_por='';data._eliminado_motivo='';}
+    const ixA=exps.findIndex(function(x){return String(x&&x._exp||'').trim().toLowerCase()===String(expId||'').trim().toLowerCase();});
+    if(ixA>=0)exps[ixA]=data;else exps.push(data);
+  }else exps.push(data);
   if(typeof logAudit==='function'){
     logAudit(desdeLibre
       ?('Creó expediente ['+expId+'] desde actividad libre')

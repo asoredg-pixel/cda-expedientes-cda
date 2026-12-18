@@ -30,6 +30,7 @@ function buscarExpedientesEntregaResp(q,lim){
   const out=[];
   (exps||[]).forEach(function(e){
     if(!e||!e._exp)return;
+    if(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(e))return;
     const esPqrs=(typeof esPqrsSecretaria==='function'&&esPqrsSecretaria(e))
       ||(typeof esTramitePqrs==='function'&&esTramitePqrs(e._tramite));
     const ed=String(e._depto||'').trim();
@@ -56,7 +57,8 @@ function filtrarExpEntregaRespSug(inp){
   const list=buscarExpedientesEntregaResp(q,12);
   const ql=q.toLowerCase();
   const exact=q&&typeof getExpById==='function'?getExpById(q):null;
-  const hasExact=!!exact||list.some(function(e){return String(e._exp||'').trim().toLowerCase()===ql;});
+  const exactVivo=!!(exact&&!(typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(exact)));
+  const hasExact=exactVivo||list.some(function(e){return String(e._exp||'').trim().toLowerCase()===ql;});
   let html=list.map(function(e){
     const tram=typeof getTram==='function'?getTram(e._tramite,e):null;
     const tramNom=tram?tram.nombre:'Trámite';
@@ -125,6 +127,16 @@ function onEntregaRespExpInput(inp){
     if(hint)hint.textContent='Si el número no existe, elija crear expediente o PQRSD en la lista.';
   }
   filtrarExpEntregaRespSug(inp);
+  clearTimeout(window._entregaRespExpT);
+  window._entregaRespExpT=setTimeout(function(){
+    const q=String((inp&&inp.value)||'').trim();
+    const parece=typeof consultaPareceNumeroDoc==='function'?consultaPareceNumeroDoc(q):false;
+    if(!parece||typeof traerExpedienteSiFalta!=='function')return;
+    Promise.resolve(traerExpedienteSiFalta(q)).then(function(){
+      if(String((inp&&inp.value)||'').trim()!==q)return;
+      filtrarExpEntregaRespSug(inp);
+    }).catch(function(){});
+  },280);
 }
 window.onEntregaRespModoRadioChange=onEntregaRespModoRadioChange;
 window.onEntregaRespExpInput=onEntregaRespExpInput;
@@ -4170,8 +4182,11 @@ function crearStubExpedienteEntregaResp(opts){
     notif('Las PQRSD solo las radica Secretaría. Busque una PQRSD existente para entregar el documento.','err');
     return null;
   }
-  if(typeof getExpById==='function'&&getExpById(expId)){notif('Ya existe un expediente con ese número — use modo «existente»','err');return null;}
-  if(typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId)){
+  let yaExp=typeof getExpById==='function'?getExpById(expId):null;
+  if(!yaExp)yaExp=(exps||[]).find(function(x){return String(x&&x._exp||'').trim().toUpperCase()===expId;})||null;
+  const yaPapelera=!!(yaExp&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(yaExp));
+  if(yaExp&&!yaPapelera){notif('Ya existe un expediente con ese número — use modo «existente»','err');return null;}
+  if(!yaPapelera&&typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId)){
     notif('Número de expediente duplicado','err');
     return null;
   }
@@ -4214,8 +4229,25 @@ function crearStubExpedienteEntregaResp(opts){
   };
   if(interesadoDatos)applyEntregaRespInteresadoToExp(data,interesadoDatos);
   if(typeof syncFechasEstadoConEstado==='function')syncFechasEstadoConEstado(data);
-  if(!Array.isArray(exps))exps=[];
-  exps.push(data);
+  if(yaPapelera&&yaExp){
+    // Mismo número: se recrea la ficha y se conserva la carpeta Drive para seguir viendo los documentos.
+    if(typeof papeleraReactivarParaAlta==='function')papeleraReactivarParaAlta(data,yaExp);
+    else{
+      data._drive_folder_id=yaExp._drive_folder_id||'';
+      data._drive_folder_link=yaExp._drive_folder_link||'';
+      data.tasks=Array.isArray(yaExp.tasks)?yaExp.tasks:[];
+      data._eliminado=false;data._eliminado_en='';data._eliminado_por='';data._eliminado_motivo='';
+    }
+    const ix=(exps||[]).findIndex(function(x){return String(x&&x._exp||'').trim().toLowerCase()===expId.toLowerCase();});
+    if(ix>=0)exps[ix]=data;
+    else{
+      if(!Array.isArray(exps))exps=[];
+      exps.push(data);
+    }
+  }else{
+    if(!Array.isArray(exps))exps=[];
+    exps.push(data);
+  }
   if(typeof persistExpedienteGranular==='function')persistExpedienteGranular(data,false);
   else if(typeof persistExpLocal==='function')persistExpLocal();
   if(typeof logAudit==='function')logAudit((porEnc?'Alta expediente por encargado [':'Alta expediente por responsable [')+expId+']','expedientes',expId);
@@ -4513,7 +4545,8 @@ function ensureExpTaskEntregaResponsable(){
     const errInt=validateEntregaRespInteresado(interesadoDatos);
     if(errInt){notif(errInt,'err');return null;}
     const existing=typeof getExpById==='function'?getExpById(expNuevo):null;
-    if(existing){
+    const existingPapelera=!!(existing&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(existing));
+    if(existing&&!existingPapelera){
       e=existing;
       applyEntregaRespInteresadoToExp(e,interesadoDatos);
       if(!e._alta_por_responsable){
@@ -4532,6 +4565,7 @@ function ensureExpTaskEntregaResponsable(){
     const expNum=String((document.getElementById('entrega-resp-exp')||{}).value||'').trim();
     if(!expNum){notif('Busque y seleccione el expediente o PQRSD','err');return null;}
     e=typeof getExpById==='function'?getExpById(expNum):null;
+    if(e&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(e))e=null;
     if(!e){notif('No encontrado. Digite el N° y elija crear expediente o PQRSD en la lista, o use «Actividad sin expediente».','err');return null;}
   }
 
@@ -4614,6 +4648,7 @@ function submitEntregaResponsable(){
     notif('Cargue el informe (documento principal)','err');
     return;
   }
+  const seguirEntrega=function(){
   const pack=ensureExpTaskEntregaResponsable();
   if(!pack)return;
   // INF reutilizado sin anexos en staging: traer los de la entrega ya registrada (mismo Por revisar)
@@ -4634,6 +4669,15 @@ function submitEntregaResponsable(){
     return;
   }
   notif('No se pudo completar el envío a verificación','err');
+  };
+  const libre=!!((document.getElementById('entrega-resp-modo-libre')||{}).checked);
+  const informe=typeof entregaRespEsInforme==='function'&&entregaRespEsInforme();
+  const expAlta=String((document.getElementById('entrega-resp-exp-nuevo')||{}).value||(document.getElementById('entrega-resp-exp')||{}).value||'').trim();
+  if(!libre&&!informe&&expAlta&&typeof traerExpedienteSiFalta==='function'){
+    Promise.resolve(traerExpedienteSiFalta(expAlta)).then(seguirEntrega).catch(seguirEntrega);
+    return;
+  }
+  seguirEntrega();
 }
 
 function updateActRespActionsUi(){
@@ -4989,8 +5033,11 @@ function crearStubExpedienteDesdeRevisionLibre(opts){
     notif('Las PQRSD solo las radica Secretaría. Asocie a una PQRSD existente.','err');
     return null;
   }
-  if(typeof getExpById==='function'&&getExpById(expId)){notif('Ya existe un expediente con ese número — use «Existente»','err');return null;}
-  if(typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId)){
+  let yaExpLibre=typeof getExpById==='function'?getExpById(expId):null;
+  if(!yaExpLibre)yaExpLibre=(exps||[]).find(function(x){return String(x&&x._exp||'').trim().toUpperCase()===expId;})||null;
+  const yaPapeleraLibre=!!(yaExpLibre&&typeof expEstaEnPapelera==='function'&&expEstaEnPapelera(yaExpLibre));
+  if(yaExpLibre&&!yaPapeleraLibre){notif('Ya existe un expediente con ese número — use «Existente»','err');return null;}
+  if(!yaPapeleraLibre&&typeof expNumeroDuplicado==='function'&&expNumeroDuplicado(expId)){
     notif('Número de expediente duplicado','err');
     return null;
   }
@@ -5028,8 +5075,19 @@ function crearStubExpedienteDesdeRevisionLibre(opts){
   if(interesadoDatos&&typeof applyEntregaRespInteresadoToExp==='function')
     applyEntregaRespInteresadoToExp(data,interesadoDatos);
   if(typeof syncFechasEstadoConEstado==='function')syncFechasEstadoConEstado(data);
-  if(!Array.isArray(exps))exps=[];
-  exps.push(data);
+  if(yaPapeleraLibre&&yaExpLibre){
+    if(typeof papeleraReactivarParaAlta==='function')papeleraReactivarParaAlta(data,yaExpLibre);
+    else{data._eliminado=false;data._eliminado_en='';data._eliminado_por='';data._eliminado_motivo='';}
+    const ixL=(exps||[]).findIndex(function(x){return String(x&&x._exp||'').trim().toLowerCase()===expId.toLowerCase();});
+    if(ixL>=0)exps[ixL]=data;
+    else{
+      if(!Array.isArray(exps))exps=[];
+      exps.push(data);
+    }
+  }else{
+    if(!Array.isArray(exps))exps=[];
+    exps.push(data);
+  }
   if(typeof persistExpedienteGranular==='function')persistExpedienteGranular(data,false);
   else if(typeof persistExpLocal==='function')persistExpLocal();
   if(typeof logAudit==='function')logAudit('Alta expediente al vincular act. libre ['+expId+']','expedientes',expId);
